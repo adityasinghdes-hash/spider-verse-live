@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>SPIDER-VERSE LIVE MIRROR // Multiverse AR</title>
+  <meta name="theme-color" content="#08070f" />
+  <title>SPIDER-VERSE LIVE</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bangers&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
@@ -11,146 +12,78 @@
 </head>
 <body>
   <div id="app" class="app">
-    <!-- Hidden webcam source -->
     <video id="webcam" playsinline autoplay muted></video>
-
-    <!-- Main full-bleed live AR stage -->
     <canvas id="stage"></canvas>
 
-    <!-- Subtle comic corner frame (toggled off in pure kiosk if desired) -->
     <div id="comic-frame" class="comic-frame" aria-hidden="true">
-      <div class="corner tl"></div>
-      <div class="corner tr"></div>
-      <div class="corner bl"></div>
-      <div class="corner br"></div>
+      <div class="corner tl"></div><div class="corner tr"></div>
+      <div class="corner bl"></div><div class="corner br"></div>
     </div>
 
-    <!-- Top Live Status Bar -->
+    <!-- minimal top bar -->
     <header id="hud-top" class="hud-top">
       <div class="brand-badge">
         <span class="live-dot"></span>
-        <span class="brand-title">SPIDER-VERSE LIVE</span>
-        <span class="brand-sub" id="earth-counter">0 SPIDERS IN FRAME</span>
+        <span class="brand-title">SPIDER-VERSE</span>
+        <span class="brand-sub" id="earth-counter">—</span>
       </div>
-
-      <div class="hud-pills">
-        <div class="stat-pill" id="fps-pill" title="Render FPS">60 FPS</div>
-        <button class="hud-btn icon-btn" id="btn-audio" title="Toggle Spider-Verse SFX (M)">
-          <span class="btn-icon">🔊</span>
-          <span class="btn-label">SFX ON</span>
-        </button>
-        <button class="hud-btn icon-btn" id="btn-kiosk" title="Classroom Kiosk / Fullscreen Mode (K)">
-          <span class="btn-icon">⛶</span>
-          <span class="btn-label">KIOSK</span>
-        </button>
-      </div>
+      <div class="stat-pill" id="fps-pill">60</div>
     </header>
 
-    <!-- Active Universes Roster (right side, compact) -->
-    <aside id="roster" class="roster" aria-live="polite"></aside>
+    <aside id="roster" class="roster"></aside>
 
-    <!-- Bottom Interactive Dock -->
+    <!-- icon-only dock -->
     <footer id="hud-bottom" class="hud-bottom">
       <div class="dock">
-        <button class="dock-btn accent" id="btn-glitch" title="Glitch & Swap Everyone's Universe (Space)">
-          <span class="dock-ico">⚡</span>
-          <span>GLITCH SWAP</span>
-        </button>
-
-        <button class="dock-btn" id="btn-portal" title="Spawn a Multiverse Portal in the Room (P)">
-          <span class="dock-ico">🌀</span>
-          <span>ROOM PORTAL</span>
-        </button>
-
-        <button class="dock-btn" id="btn-thwip" title="Fire Webs! (W)">
-          <span class="dock-ico">🕸️</span>
-          <span>THWIP!</span>
-        </button>
-
-        <button class="dock-btn" id="btn-on2s" title="Toggle Spider-Verse 'Animated on 2s' Comic Motion (2)">
-          <span class="dock-ico">🎞️</span>
-          <span id="on2s-label">ON 2s: ON</span>
-        </button>
-
-        <button class="dock-btn" id="btn-style" title="Toggle Comic Halftone & Neon Rim on People (S)">
-          <span class="dock-ico">🎨</span>
-          <span id="style-label">COMIC FX: ON</span>
-        </button>
-
-        <button class="dock-btn" id="btn-cam-switch" title="Switch Front / Back Camera on Mobile (V)">
-          <span class="dock-ico">📷</span>
-          <span id="cam-label">FRONT CAM</span>
-        </button>
-
-        <button class="dock-btn" id="btn-flip" title="Flip Camera / Mirror (F)">
-          <span class="dock-ico">🔄</span>
-          <span>MIRROR</span>
-        </button>
-
-        <button class="dock-btn snap" id="btn-snap" title="Save Spider-Verse Comic Cover Photo (C)">
-          <span class="dock-ico">📸</span>
-          <span>SNAP COVER</span>
-        </button>
-      </div>
-
-      <div class="gesture-hint">
-        <span>🙌 <b>Both hands up</b> = Multiverse Swap</span>
-        <span>✋ <b>Raise 1 hand</b> = THWIP Web</span>
-        <span>👥 <b>Walk close together</b> = Spider-Sense</span>
-        <span>⌨️ <b>H</b> = Hide UI</span>
+        <button class="dock-btn accent" id="btn-glitch" title="New suits for everyone (Space)"><span class="dock-ico">⚡</span></button>
+        <button class="dock-btn" id="btn-ring" title="Spider ring burst (R)"><span class="dock-ico">🕸️</span></button>
+        <button class="dock-btn" id="btn-portal" title="Room portal (P)"><span class="dock-ico">🌀</span></button>
+        <button class="dock-btn" id="btn-music" title="Music on/off (M)"><span class="dock-ico">🎵</span></button>
+        <button class="dock-btn" id="btn-song" title="Load your own song"><span class="dock-ico">🎧</span></button>
+        <button class="dock-btn" id="btn-suit" title="Full-body suit on/off (U)"><span class="dock-ico">🦸</span></button>
+        <button class="dock-btn" id="btn-style" title="Comic print look (S)"><span class="dock-ico">🎨</span></button>
+        <button class="dock-btn" id="btn-cam-switch" title="Front / back camera (V)"><span class="dock-ico">📷</span></button>
+        <button class="dock-btn snap" id="btn-snap" title="Snapshot (C)"><span class="dock-ico">📸</span></button>
+        <button class="dock-btn" id="btn-kiosk" title="Fullscreen kiosk (K)"><span class="dock-ico">⛶</span></button>
+        <button class="dock-btn" id="btn-help" title="Gestures (?)"><span class="dock-ico">?</span></button>
       </div>
     </footer>
+    <input id="song-input" type="file" accept="audio/*" hidden />
 
-    <!-- Floating Exit Kiosk Pill (visible only when UI is hidden) -->
-    <button id="btn-show-ui" class="show-ui-pill hidden" title="Show Controls (H)">
-      ⚡ SHOW CONTROLS
-    </button>
+    <button id="btn-show-ui" class="show-ui-pill hidden" title="Show controls (H)">⚡</button>
 
-    <!-- Snapshot Flash & Toast -->
+    <!-- gesture cheat-sheet (icons only) -->
+    <div id="help" class="help hidden">
+      <div class="help-card">
+        <div class="help-row"><span>🤟</span><i>web shot</i></div>
+        <div class="help-row"><span>✋</span><i>spider ring</i></div>
+        <div class="help-row"><span>✊</span><i>new suit</i></div>
+        <div class="help-row"><span>✌️</span><i>sense burst</i></div>
+        <div class="help-row"><span>🙌</span><i>everyone swaps</i></div>
+      </div>
+    </div>
+
     <div id="flash-overlay" class="flash-overlay"></div>
     <div id="toast" class="toast"></div>
 
-    <!-- Landing / Start Screen -->
     <div id="start-screen" class="start-screen">
       <div class="start-bg-halftone"></div>
       <div class="start-card">
-        <div class="issue-tag">ISSUE #01 • FREE BROWSER MULTIVERSE MIRROR • MULTI-PERSON</div>
-        <h1 class="hero-title" data-text="SPIDER-VERSE LIVE">SPIDER-VERSE LIVE</h1>
-        <p class="hero-desc">
-          Step in front of the webcam — <strong>everyone in the room</strong> transforms into a Spider-Man from a different universe while your real background stays 100% live.
-        </p>
-
-        <div class="universe-chips">
-          <span class="chip miles">Earth-1610 • Miles</span>
-          <span class="chip s2099">Earth-928 • 2099</span>
-          <span class="chip classic">Earth-616B • Classic</span>
-          <span class="chip india">Earth-50101 • Pavitr</span>
-          <span class="chip gwen">Earth-65 • Gwen</span>
-          <span class="chip punk">Earth-138 • Punk</span>
-        </div>
-
+        <h1 class="hero-title">SPIDER-VERSE LIVE</h1>
+        <p class="hero-desc">Step in. Become a <strong>Spider</strong> from the multiverse — full suit, your room stays live.</p>
+        <div class="gesture-icons" aria-hidden="true">🤟 ✋ ✊ ✌️ 🙌</div>
         <div class="start-actions">
-          <button id="btn-start-cam" class="cta-btn primary">
-            <span class="cta-glow"></span>
-            🕸️ LAUNCH LIVE WEBCAM
-          </button>
-          <button id="btn-start-demo" class="cta-btn secondary">
-            🌀 TRY NO-CAM PREVIEW
-          </button>
+          <button id="btn-start-cam" class="cta-btn primary">🕸️ ENTER</button>
+          <button id="btn-start-demo" class="cta-btn secondary">🌀 PREVIEW</button>
         </div>
-
         <div id="loading-status" class="loading-status hidden">
           <div class="loader-bar"><div class="loader-fill" id="loader-fill"></div></div>
-          <p id="loading-text">Opening dimensional rift...</p>
+          <p id="loading-text">…</p>
         </div>
-
-        <p class="privacy-note">
-          100% Free &amp; Private — runs entirely on your device using WebGL + MediaPipe. Zero servers, zero cost.
-        </p>
+        <p class="privacy-note">100 suits · free · runs on your device</p>
       </div>
     </div>
   </div>
-
   <script type="module" src="js/main.js"></script>
 </body>
 </html>

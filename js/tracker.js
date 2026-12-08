@@ -1,335 +1,384 @@
-// Multi-Person MediaPipe Tracker & Persistent Universe Identity Manager
-// Supports up to 6 people simultaneously in a classroom + gesture detection!
+// Multi-person MediaPipe tracker: Face + Pose + Segmentation + HANDS (gesture recognition)
 
 import { UNIVERSES, getUniverseByIndex } from './universes.js';
 
 const VISION_CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const GCS = 'https://storage.googleapis.com/mediapipe-models';
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 export class MultiverseTracker {
-  constructor() {
+  constructor(isMobile = false) {
     this.faceLandmarker = null;
     this.poseLandmarker = null;
     this.imageSegmenter = null;
+    this.handLandmarker = null;
     this.ready = false;
+    this.mobile = isMobile;
 
-    this.trackedPeople = []; // Persistent tracked identities
+    this.trackedPeople = [];
     this.nextPersonId = 1;
-    this.nextUniverseCursor = 0;
     this.lastSwapGestureAt = 0;
+    this.frameNo = 0;
+    this.hands = [];
+    this.handTracks = [];
+    this.nextHandId = 1;
 
-    // Callbacks
     this.onPersonEnter = null;
     this.onSwapGesture = null;
-    this.onThwipGesture = null;
+    this.onHandEvent = null; // ({type:'web'|'fist'|'peace', hand, person})
     this.onProximitySense = null;
   }
 
   async init(onProgress) {
-    onProgress?.(18, 'Loading MediaPipe Vision WASM...');
-    const visionMod = await import(`${VISION_CDN}/vision_bundle.mjs`);
-    const { FilesetResolver, FaceLandmarker, PoseLandmarker, ImageSegmenter } = visionMod;
-
+    onProgress?.(14, 'Loading vision engine…');
+    const mod = await import(`${VISION_CDN}/vision_bundle.mjs`);
+    const { FilesetResolver, FaceLandmarker, PoseLandmarker, ImageSegmenter, HandLandmarker } = mod;
     const fileset = await FilesetResolver.forVisionTasks(`${VISION_CDN}/wasm`);
 
-    const createWithFallback = async (creator, gpuOpts, cpuOpts) => {
+    const make = async (Cls, model, opts) => {
+      const base = (delegate) => ({ baseOptions: { modelAssetPath: model, delegate }, runningMode: 'VIDEO', ...opts });
       try {
-        return await creator(gpuOpts);
-      } catch (err) {
-        console.warn('GPU delegate fallback to CPU:', err);
-        return await creator(cpuOpts);
+        return await Cls.createFromOptions(fileset, base('GPU'));
+      } catch (e) {
+        console.warn('GPU delegate failed, using CPU', e);
+        return await Cls.createFromOptions(fileset, base('CPU'));
       }
     };
 
-    onProgress?.(42, 'Loading 6-Person Face Mesh & Eye Tracking...');
-    this.faceLandmarker = await createWithFallback(
-      (opts) => FaceLandmarker.createFromOptions(fileset, opts),
-      {
-        baseOptions: {
-          modelAssetPath:
-            'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
-          delegate: 'GPU',
-        },
-        runningMode: 'VIDEO',
-        numFaces: 6,
-        outputFaceBlendshapes: true,
-        minFaceDetectionConfidence: 0.45,
-        minFacePresenceConfidence: 0.45,
-        minTrackingConfidence: 0.45,
-      },
-      {
-        baseOptions: {
-          modelAssetPath:
-            'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
-          delegate: 'CPU',
-        },
-        runningMode: 'VIDEO',
-        numFaces: 6,
-        outputFaceBlendshapes: true,
-      }
+    const maxPeople = this.mobile ? 4 : 6;
+
+    onProgress?.(30, 'Face & eyes…');
+    this.faceLandmarker = await make(
+      FaceLandmarker,
+      `${GCS}/face_landmarker/face_landmarker/float16/1/face_landmarker.task`,
+      { numFaces: maxPeople, outputFaceBlendshapes: true, minFaceDetectionConfidence: 0.45, minFacePresenceConfidence: 0.45, minTrackingConfidence: 0.45 }
     );
 
-    onProgress?.(68, 'Loading Multi-Person Body & Gesture Tracker...');
-    this.poseLandmarker = await createWithFallback(
-      (opts) => PoseLandmarker.createFromOptions(fileset, opts),
-      {
-        baseOptions: {
-          modelAssetPath:
-            'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
-          delegate: 'GPU',
-        },
-        runningMode: 'VIDEO',
-        numPoses: 6,
-        minPoseDetectionConfidence: 0.45,
-        minPosePresenceConfidence: 0.45,
-        minTrackingConfidence: 0.45,
-      },
-      {
-        baseOptions: {
-          modelAssetPath:
-            'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
-          delegate: 'CPU',
-        },
-        runningMode: 'VIDEO',
-        numPoses: 6,
-      }
+    onProgress?.(52, 'Full-body skeleton…');
+    this.poseLandmarker = await make(
+      PoseLandmarker,
+      `${GCS}/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task`,
+      { numPoses: maxPeople, minPoseDetectionConfidence: 0.45, minPosePresenceConfidence: 0.45, minTrackingConfidence: 0.45 }
     );
 
-    onProgress?.(88, 'Loading Live Background Segmentation...');
+    onProgress?.(72, 'Hands & gestures…');
     try {
-      this.imageSegmenter = await createWithFallback(
-        (opts) => ImageSegmenter.createFromOptions(fileset, opts),
-        {
-          baseOptions: {
-            modelAssetPath:
-              'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.task',
-            delegate: 'GPU',
-          },
-          runningMode: 'VIDEO',
-          outputCategoryMask: false,
-          outputConfidenceMasks: true,
-        },
-        {
-          baseOptions: {
-            modelAssetPath:
-              'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.task',
-            delegate: 'CPU',
-          },
-          runningMode: 'VIDEO',
-          outputCategoryMask: false,
-          outputConfidenceMasks: true,
-        }
+      this.handLandmarker = await make(
+        HandLandmarker,
+        `${GCS}/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task`,
+        { numHands: maxPeople * 2, minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.5 }
       );
-    } catch (segErr) {
-      console.warn('Segmentation unavailable, continuing without silhouette mask:', segErr);
+    } catch (e) {
+      console.warn('Hand tracker unavailable', e);
+      this.handLandmarker = null;
+    }
+
+    onProgress?.(90, 'Body silhouette…');
+    try {
+      this.imageSegmenter = await make(
+        ImageSegmenter,
+        `${GCS}/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.task`,
+        { outputCategoryMask: false, outputConfidenceMasks: true }
+      );
+    } catch (e) {
+      console.warn('Segmentation unavailable', e);
       this.imageSegmenter = null;
     }
 
-    onProgress?.(100, 'Multiverse Portal Open!');
+    onProgress?.(100, 'Multiverse open!');
     this.ready = true;
   }
 
-  /**
-   * Pick a universe index that isn't currently used by someone else in the frame!
-   */
-  _pickDistinctUniverseIndex() {
+  // ---------------------------------------------------------------- universes
+  _freeIndex(exclude = -1) {
     const used = new Set(this.trackedPeople.map((p) => p.universeIndex));
-    for (let i = 0; i < UNIVERSES.length; i++) {
-      const candidate = (this.nextUniverseCursor + i) % UNIVERSES.length;
-      if (!used.has(candidate)) {
-        this.nextUniverseCursor = (candidate + 1) % UNIVERSES.length;
-        return candidate;
-      }
-    }
-    const idx = this.nextUniverseCursor % UNIVERSES.length;
-    this.nextUniverseCursor = (this.nextUniverseCursor + 1) % UNIVERSES.length;
-    return idx;
+    const free = [];
+    for (let i = 0; i < UNIVERSES.length; i++) if (!used.has(i) && i !== exclude) free.push(i);
+    const pool = free.length ? free : UNIVERSES.map((_, i) => i).filter((i) => i !== exclude);
+    return pool[(Math.random() * pool.length) | 0];
   }
 
-  /**
-   * Shuffle / rotate everyone's universe so everyone gets a fresh Spider-Man!
-   */
+  swapPerson(person) {
+    person.universeIndex = this._freeIndex(person.universeIndex);
+    person.universe = getUniverseByIndex(person.universeIndex);
+    person.glitchAmount = 1;
+  }
+
   shuffleAllUniverses() {
-    const shift = 1 + Math.floor(Math.random() * (UNIVERSES.length - 1));
-    for (const p of this.trackedPeople) {
-      p.universeIndex = (p.universeIndex + shift) % UNIVERSES.length;
-      p.universe = getUniverseByIndex(p.universeIndex);
-      p.glitchAmount = 1.0;
-    }
+    for (const p of this.trackedPeople) this.swapPerson(p);
   }
 
-  /**
-   * Process one video frame and return { people, segMask }
-   */
-  processFrame(video, timestampMs, w, h, mirror, runSegmentation = true) {
-    if (!this.ready || !video || video.readyState < 2) {
-      return { people: [], segMask: null };
+  // ---------------------------------------------------------------- smoothing
+  _smooth(prev, next, a) {
+    if (!prev || prev.length !== next.length) {
+      return next.map((p) => ({ x: p.x, y: p.y, z: p.z, visibility: p.visibility }));
     }
+    for (let i = 0; i < next.length; i++) {
+      prev[i].x += (next[i].x - prev[i].x) * a;
+      prev[i].y += (next[i].y - prev[i].y) * a;
+      prev[i].z = next[i].z;
+      prev[i].visibility = next[i].visibility;
+    }
+    return prev;
+  }
 
-    const faceRes = this.faceLandmarker.detectForVideo(video, timestampMs);
-    const poseRes = this.poseLandmarker.detectForVideo(video, timestampMs);
+  // ---------------------------------------------------------------- main
+  processFrame(video, ts, w, h, mirror, runSegmentation = true) {
+    if (!this.ready || !video || video.readyState < 2) return { people: [], segMask: null, hands: [] };
+    this.frameNo++;
+
+    const faceRes = this.faceLandmarker.detectForVideo(video, ts);
+    const poseRes = this.poseLandmarker.detectForVideo(video, ts);
 
     let segMask = null;
     if (runSegmentation && this.imageSegmenter) {
       try {
-        const segRes = this.imageSegmenter.segmentForVideo(video, timestampMs);
-        if (segRes.confidenceMasks && segRes.confidenceMasks.length > 0) {
-          segMask = segRes.confidenceMasks[0];
-        }
+        const r = this.imageSegmenter.segmentForVideo(video, ts);
+        if (r.confidenceMasks && r.confidenceMasks.length) segMask = r.confidenceMasks[0];
       } catch {
         segMask = null;
       }
     }
 
+    const handEvery = this.mobile ? 3 : 2;
+    let handsFresh = false;
+    let handRaw = null;
+    if (this.handLandmarker && this.frameNo % handEvery === 0) {
+      try {
+        handRaw = this.handLandmarker.detectForVideo(video, ts).landmarks || [];
+        handsFresh = true;
+      } catch {
+        handRaw = null;
+      }
+    }
+
     const faces = faceRes.faceLandmarks || [];
-    const blendshapesList = faceRes.faceBlendshapes || [];
+    const bsList = faceRes.faceBlendshapes || [];
     const poses = poseRes.landmarks || [];
     const now = performance.now();
 
-    // Match detected faces to existing tracked people by nearest centroid
-    const matchedIds = new Set();
-    const activePeople = [];
+    const matched = new Set();
+    const active = [];
 
     for (let i = 0; i < faces.length; i++) {
       const lms = faces[i];
       const nose = lms[4];
       const cx = (mirror ? 1 - nose.x : nose.x) * w;
       const cy = nose.y * h;
-      const leftC = lms[234];
-      const rightC = lms[454];
-      const faceWidth = Math.hypot((rightC.x - leftC.x) * w, (rightC.y - leftC.y) * h);
+      const faceWidth = Math.hypot((lms[454].x - lms[234].x) * w, (lms[454].y - lms[234].y) * h);
 
-      let bestMatch = null;
-      let bestDist = Math.max(150, faceWidth * 2.2);
-
-      for (const existing of this.trackedPeople) {
-        if (matchedIds.has(existing.id)) continue;
-        const d = Math.hypot(existing.headCenter.x - cx, existing.headCenter.y - cy);
-        if (d < bestDist) {
-          bestDist = d;
-          bestMatch = existing;
+      let best = null;
+      let bestD = Math.max(150, faceWidth * 2.2);
+      for (const ex of this.trackedPeople) {
+        if (matched.has(ex.id)) continue;
+        const d = Math.hypot(ex.headCenter.x - cx, ex.headCenter.y - cy);
+        if (d < bestD) {
+          bestD = d;
+          best = ex;
         }
       }
 
       let person;
-      if (bestMatch) {
-        matchedIds.add(bestMatch.id);
-        person = bestMatch;
+      if (best) {
+        matched.add(best.id);
+        person = best;
         person.headCenter = { x: cx, y: cy };
         person.faceWidth = faceWidth;
-        person.landmarks = lms;
-        person.blendshapes = blendshapesList[i] || null;
+        person.landmarks = this._smooth(person.landmarks, lms, 0.62);
+        person.blendshapes = bsList[i] || null;
         person.lastSeen = now;
         person.glitchAmount = Math.max(0, person.glitchAmount * 0.88 - 0.01);
         person.spiderSense = Math.max(0, person.spiderSense * 0.92 - 0.008);
       } else {
-        const uIdx = this._pickDistinctUniverseIndex();
-        const universe = getUniverseByIndex(uIdx);
+        const idx = this._freeIndex();
+        const universe = getUniverseByIndex(idx);
         person = {
           id: this.nextPersonId++,
-          universeIndex: uIdx,
+          universeIndex: idx,
           universe,
           headCenter: { x: cx, y: cy },
           faceWidth,
-          landmarks: lms,
-          blendshapes: blendshapesList[i] || null,
+          landmarks: this._smooth(null, lms, 1),
+          blendshapes: bsList[i] || null,
           pose: null,
+          poseSeen: 0,
+          hands: [],
           lastSeen: now,
           enteredAt: now,
-          glitchAmount: 1.0,
-          spiderSense: universe.id === 'classic' ? 0.9 : 0.45,
-          lastThwipAt: 0,
+          glitchAmount: 1,
+          spiderSense: universe.id === 'c2' ? 0.9 : 0.4,
+          nameUntil: now + 3200,
         };
         this.trackedPeople.push(person);
-        matchedIds.add(person.id);
+        matched.add(person.id);
         this.onPersonEnter?.(person);
       }
 
-      // Attach closest Pose skeleton to this person
-      person.pose = this._findClosestPose(poses, cx, cy, w, h, mirror, faceWidth);
-
-      // Check fun classroom gestures for this person!
-      this._detectGestures(person, w, h, mirror, now);
-
-      activePeople.push(person);
+      const pose = this._closestPose(poses, cx, cy, w, h, mirror, faceWidth);
+      if (pose) {
+        person.pose = this._smooth(person.pose, pose, 0.55);
+        person.poseSeen = now;
+      } else if (now - person.poseSeen > 450) {
+        person.pose = null;
+      }
+      person.hands = [];
+      this._detectBothHandsUp(person, now);
+      active.push(person);
     }
 
-    // Expire people who left frame for > 1.8s
     this.trackedPeople = this.trackedPeople.filter((p) => now - p.lastSeen < 1800);
 
-    // Proximity Spider-Sense: when two Spider-People get close ("You're like me!")
-    if (activePeople.length >= 2) {
-      for (let i = 0; i < activePeople.length; i++) {
-        for (let j = i + 1; j < activePeople.length; j++) {
-          const a = activePeople[i];
-          const b = activePeople[j];
-          const dist = Math.hypot(a.headCenter.x - b.headCenter.x, a.headCenter.y - b.headCenter.y);
-          const threshold = (a.faceWidth + b.faceWidth) * 1.45;
-          if (dist < threshold) {
-            if (a.spiderSense < 0.3 && b.spiderSense < 0.3) {
-              this.onProximitySense?.(a, b);
-            }
-            a.spiderSense = 1.0;
-            b.spiderSense = 1.0;
-          }
+    if (handsFresh) this.hands = this._buildHands(handRaw, w, h, mirror, now);
+    for (const hd of this.hands) {
+      const owner = this._nearestPerson(active, hd.x, hd.y);
+      hd.person = owner;
+      if (owner) owner.hands.push(hd);
+    }
+    if (this._pending && this._pending.length) {
+      const evts = this._pending;
+      this._pending = [];
+      for (const ev of evts) this.onHandEvent?.({ type: ev.type, hand: ev.hand, person: ev.hand.person });
+    }
+
+    // proximity spider-sense
+    for (let i = 0; i < active.length; i++) {
+      for (let j = i + 1; j < active.length; j++) {
+        const a = active[i];
+        const b = active[j];
+        const d = Math.hypot(a.headCenter.x - b.headCenter.x, a.headCenter.y - b.headCenter.y);
+        if (d < (a.faceWidth + b.faceWidth) * 1.45) {
+          if (a.spiderSense < 0.3 && b.spiderSense < 0.3) this.onProximitySense?.(a, b);
+          a.spiderSense = 1;
+          b.spiderSense = 1;
         }
       }
     }
 
-    return { people: activePeople, segMask };
+    return { people: active, segMask, hands: this.hands };
   }
 
-  _findClosestPose(poses, faceX, faceY, w, h, mirror, faceWidth) {
-    let bestPose = null;
-    let bestDist = Math.max(180, faceWidth * 2.5);
-    for (const pose of poses) {
-      const pNose = pose[0];
-      if (!pNose) continue;
-      const px = (mirror ? 1 - pNose.x : pNose.x) * w;
-      const py = pNose.y * h;
-      const d = Math.hypot(px - faceX, py - faceY);
-      if (d < bestDist) {
-        bestDist = d;
-        bestPose = pose;
+  _nearestPerson(people, x, y) {
+    let best = null;
+    let bd = Infinity;
+    for (const p of people) {
+      const d = Math.hypot(p.headCenter.x - x, p.headCenter.y - y);
+      const lim = p.faceWidth * 4.5;
+      if (d < bd && d < lim) {
+        bd = d;
+        best = p;
       }
     }
-    return bestPose;
+    return best;
   }
 
-  _detectGestures(person, w, h, mirror, now) {
+  _closestPose(poses, fx, fy, w, h, mirror, fw) {
+    let best = null;
+    let bd = Math.max(180, fw * 2.5);
+    for (const p of poses) {
+      const n = p[0];
+      if (!n) continue;
+      const px = (mirror ? 1 - n.x : n.x) * w;
+      const d = Math.hypot(px - fx, n.y * h - fy);
+      if (d < bd) {
+        bd = d;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  _detectBothHandsUp(person, now) {
     const pose = person.pose;
-    if (!pose || pose.length < 17) return;
-
+    if (!pose) return;
     const noseY = pose[0].y;
-    const lShoulderY = pose[11].y;
-    const rShoulderY = pose[12].y;
-    const lWrist = pose[15];
-    const rWrist = pose[16];
+    const lw = pose[15];
+    const rw = pose[16];
+    const lv = lw.visibility === undefined || lw.visibility > 0.55;
+    const rv = rw.visibility === undefined || rw.visibility > 0.55;
+    if (lv && rv && lw.y < noseY - 0.04 && rw.y < noseY - 0.04 && now - this.lastSwapGestureAt > 2600) {
+      this.lastSwapGestureAt = now;
+      this.onSwapGesture?.(person);
+    }
+  }
 
-    const lVis = lWrist.visibility === undefined || lWrist.visibility > 0.55;
-    const rVis = rWrist.visibility === undefined || rWrist.visibility > 0.55;
+  // ---------------------------------------------------------------- hands
+  _classify(q) {
+    const wrist = q[0];
+    const ext = (tip, pip) => dist(q[tip], wrist) > dist(q[pip], wrist) * 1.12;
+    const index = ext(8, 6);
+    const middle = ext(12, 10);
+    const ring = ext(16, 14);
+    const pinky = ext(20, 18);
+    const thumb = dist(q[4], q[17]) > dist(q[3], q[17]) * 1.1;
+    if (index && middle && ring && pinky) return 'palm';
+    if (index && pinky && !middle && !ring) return 'web';
+    if (index && middle && !ring && !pinky) return 'peace';
+    if (index && !middle && !ring && !pinky) return 'point';
+    if (!index && !middle && !ring && !pinky) return thumb ? 'fist' : 'fist';
+    return 'none';
+  }
 
-    const leftHigh = lVis && lWrist.y < noseY - 0.04;
-    const rightHigh = rVis && rWrist.y < noseY - 0.04;
+  _buildHands(raw, w, h, mirror, now) {
+    const hands = [];
+    for (const lm of raw || []) {
+      const pts = lm.map((p) => ({ x: (mirror ? 1 - p.x : p.x) * w, y: p.y * h }));
+      const size = dist(pts[0], pts[9]);
+      if (size < 8) continue;
+      const dx = pts[9].x - pts[0].x;
+      const dy = pts[9].y - pts[0].y;
+      const len = Math.hypot(dx, dy) || 1;
+      hands.push({
+        pts,
+        gesture: this._classify(pts),
+        size,
+        x: (pts[0].x + pts[9].x) / 2,
+        y: (pts[0].y + pts[9].y) / 2,
+        dir: { x: dx / len, y: dy / len },
+        streak: 1,
+        id: 0,
+      });
+    }
 
-    // Both hands raised above head -> Multiverse Glitch Swap for everyone!
-    if (leftHigh && rightHigh) {
-      if (now - this.lastSwapGestureAt > 2600) {
-        this.lastSwapGestureAt = now;
-        this.onSwapGesture?.(person);
+    // temporal tracking → stable gestures + cooldown events
+    const used = new Set();
+    for (const hd of hands) {
+      let best = null;
+      let bd = Math.max(140, hd.size * 2.6);
+      for (const tr of this.handTracks) {
+        if (used.has(tr)) continue;
+        const d = Math.hypot(tr.x - hd.x, tr.y - hd.y);
+        if (d < bd) {
+          bd = d;
+          best = tr;
+        }
       }
-      return;
-    }
+      if (!best) {
+        best = { id: this.nextHandId++, gesture: hd.gesture, streak: 0, fired: {}, x: hd.x, y: hd.y, seen: now };
+        this.handTracks.push(best);
+      }
+      used.add(best);
+      best.streak = best.gesture === hd.gesture ? best.streak + 1 : 1;
+      best.gesture = hd.gesture;
+      best.x = hd.x;
+      best.y = hd.y;
+      best.seen = now;
+      hd.id = best.id;
+      hd.streak = best.streak;
 
-    // One hand raised near/above shoulder -> THWIP web shooter!
-    const leftUp = lVis && lWrist.y < lShoulderY - 0.06 && !rightHigh;
-    const rightUp = rVis && rWrist.y < rShoulderY - 0.06 && !leftHigh;
-
-    if ((leftUp || rightUp) && now - person.lastThwipAt > 1400) {
-      person.lastThwipAt = now;
-      const wrist = leftUp ? lWrist : rWrist;
-      const wx = (mirror ? 1 - wrist.x : wrist.x) * w;
-      const wy = wrist.y * h;
-      this.onThwipGesture?.(person, wx, wy);
+      const fire = (type, minStreak, cooldown) => {
+        if (hd.gesture === type && best.streak >= minStreak && now - (best.fired[type] || 0) > cooldown) {
+          best.fired[type] = now;
+          if (!this._pending) this._pending = [];
+          this._pending.push({ type, hand: hd });
+          return true;
+        }
+        return false;
+      };
+      fire('web', 3, 750);
+      fire('fist', 5, 1700);
+      fire('peace', 4, 1900);
     }
+    this.handTracks = this.handTracks.filter((t) => now - t.seen < 600);
+    return hands;
   }
 }

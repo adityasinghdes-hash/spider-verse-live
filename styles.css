@@ -582,3 +582,16 @@ html, body {
     padding: 24px 18px;
   }
 }
+
+/* ===== v2: icon-only HUD, help sheet, polish ===== */
+.dock-btn { padding: 10px 13px; font-size: 1.1rem; min-width: 44px; justify-content: center; }
+.dock-ico { font-size: 1.15rem; line-height: 1; }
+.gesture-hint, .roster { display: none !important; }
+.brand-sub { font-family: 'Bangers', cursive; font-size: 1.05rem; color: var(--yellow); }
+.help { position: absolute; inset: 0; z-index: 35; display: flex; align-items: center; justify-content: center; background: rgba(5,3,12,0.62); backdrop-filter: blur(6px); }
+.help-card { display: flex; flex-direction: column; gap: 10px; padding: 22px 28px; background: rgba(12,10,22,0.94); border: 3px solid #fff; box-shadow: 8px 8px 0 var(--red), -5px -5px 0 var(--cyan); }
+.help-row { display: flex; align-items: center; gap: 16px; font-size: 2.1rem; }
+.help-row i { font-style: normal; font-family: 'Bangers', cursive; font-size: 1.25rem; letter-spacing: 1.5px; color: var(--yellow); }
+.gesture-icons { font-size: 2rem; letter-spacing: 8px; margin: 4px 0 20px; }
+.show-ui-pill { font-size: 1.3rem; padding: 8px 14px; }
+@media (max-width: 720px) { .dock { gap: 5px; padding: 6px; } .dock-btn { padding: 8px 9px; min-width: 38px; } .brand-sub { display: inline; } }

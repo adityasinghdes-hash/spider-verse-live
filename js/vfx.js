@@ -179,9 +179,7 @@ export class SpiderVFX {
     }
 
     // Floating handwritten comic captions around the portal rim (like "SHOULD I JUMP IN!?")
-    const labels = duration === 0
-      ? ['SHOULD I JUMP IN !?', 'MULTIVERSE RIFT', 'SHOULD I !?']
-      : [caption || 'ANOMALY!', 'MULTIVERSE!'];
+    const labels = [];
 
     ctx.font = `700 ${Math.max(13, Math.floor(r * 0.12))}px "Bangers", cursive`;
     ctx.textAlign = 'center';
@@ -267,7 +265,7 @@ export class SpiderVFX {
         ctx.stroke();
         ctx.restore();
       }
-    } else if (universe.auraStyle === 'mumbattan') {
+    } else if ((universe.auraStyle === 'mumbattan' || universe.auraStyle === 'gold')) {
       // Pavitr Prabhakar: golden mandala rays & vibrant Mumbattan burst (Image 4)
       const rays = 14;
       for (let i = 0; i < rays; i++) {
@@ -371,7 +369,7 @@ export class SpiderVFX {
   /**
    * Floating Spider-Verse comic nameplate above each person
    */
-  drawPersonBadge(ctx, person) {
+  drawPersonBadge(ctx, person, alpha = 1) {
     const { headCenter, faceWidth, universe } = person;
     if (!headCenter || !faceWidth) return;
 
@@ -380,6 +378,7 @@ export class SpiderVFX {
     const label = `${universe.earth} • ${universe.name}`;
 
     ctx.save();
+    ctx.globalAlpha = alpha;
     ctx.translate(x, y);
     ctx.rotate(-0.04);
 

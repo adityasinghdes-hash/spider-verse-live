@@ -727,6 +727,7 @@ export function drawSpiderChestAndAccessories(ctx, person, w, h, mirror, time) {
   ctx.restore();
 
   // Spider Chest Emblem
+  if (universe.emblemStyle === 'none') return;
   const size = shoulderDist * 0.27;
   ctx.save();
   ctx.translate(chestX, chestY);
@@ -743,12 +744,7 @@ export function drawSpiderChestAndAccessories(ctx, person, w, h, mirror, time) {
     ctx.fill();
   }
 
-  ctx.fillStyle =
-    universe.maskStyle === 'miles' || universe.maskStyle === 's2099'
-      ? universe.accent
-      : universe.maskStyle === 'india'
-      ? '#ffd000'
-      : '#0d0c14';
+  ctx.fillStyle = universe.emblem || '#0d0c14';
   ctx.strokeStyle = universe.maskStyle === 'india' ? '#00d4ff' : universe.rimColor;
   ctx.lineWidth = Math.max(1.6, size * 0.08);
   ctx.shadowColor = universe.accent;
