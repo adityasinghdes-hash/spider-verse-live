@@ -99,20 +99,39 @@ class SpiderMusic {
   }
 
   async playFile(file) {
+    return this.playUrl(URL.createObjectURL(file));
+  }
+
+  /** Play a song (default theme) in a loop. Call from a user gesture. Returns true on success. */
+  async playUrl(url) {
     const ctx = this._ensure();
-    if (!ctx) return;
+    if (!ctx) return false;
     this.stop();
-    if (this.fileEl) {
-      this.fileEl.pause();
-    }
-    const el = new Audio(URL.createObjectURL(file));
+    if (this.fileEl) this.fileEl.pause();
+    const el = new Audio();
+    el.src = url;
     el.loop = true;
-    const src = ctx.createMediaElementSource(el);
-    src.connect(this.master);
+    el.preload = 'auto';
+    try {
+      if (!this._src || this._srcEl !== el) {
+        const src = ctx.createMediaElementSource(el);
+        src.connect(this.master);
+        this._src = src;
+        this._srcEl = el;
+      }
+      await el.play();
+    } catch (e) {
+      console.warn('Song failed, falling back to generated beat', e);
+      this.fileEl = null;
+      this.mode = 'synth';
+      this.start();
+      return false;
+    }
     this.fileEl = el;
     this.mode = 'file';
     this.playing = true;
-    await el.play().catch(() => {});
+    this._avgBass = 0.25;
+    return true;
   }
 
   _tick() {
@@ -328,7 +347,9 @@ class SpiderMusic {
     L.high += (high - L.high) * 0.4;
 
     if (this.mode === 'file' && this.playing && this.onBeat) {
-      if (bass > 0.62 && this._prevBass <= 0.62 && now - this._lastBeat > 330) {
+      // adaptive beat detector: bass jumps clearly above its running average
+      this._avgBass = (this._avgBass || 0.25) * 0.97 + bass * 0.03;
+      if (bass > this._avgBass * 1.32 && bass > 0.3 && this._prevBass <= bass * 0.98 && now - this._lastBeat > 300) {
         this._lastBeat = now;
         this.onBeat(0);
       }

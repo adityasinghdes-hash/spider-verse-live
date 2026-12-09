@@ -15,12 +15,6 @@
     <video id="webcam" playsinline autoplay muted></video>
     <canvas id="stage"></canvas>
 
-    <div id="comic-frame" class="comic-frame" aria-hidden="true">
-      <div class="corner tl"></div><div class="corner tr"></div>
-      <div class="corner bl"></div><div class="corner br"></div>
-    </div>
-
-    <!-- minimal top bar -->
     <header id="hud-top" class="hud-top">
       <div class="brand-badge">
         <span class="live-dot"></span>
@@ -30,36 +24,31 @@
       <div class="stat-pill" id="fps-pill">60</div>
     </header>
 
-    <aside id="roster" class="roster"></aside>
-
-    <!-- icon-only dock -->
     <footer id="hud-bottom" class="hud-bottom">
       <div class="dock">
         <button class="dock-btn accent" id="btn-glitch" title="New suits for everyone (Space)"><span class="dock-ico">⚡</span></button>
-        <button class="dock-btn" id="btn-ring" title="Spider ring burst (R)"><span class="dock-ico">🕸️</span></button>
-        <button class="dock-btn" id="btn-portal" title="Room portal (P)"><span class="dock-ico">🌀</span></button>
-        <button class="dock-btn" id="btn-music" title="Music on/off (M)"><span class="dock-ico">🎵</span></button>
-        <button class="dock-btn" id="btn-song" title="Load your own song"><span class="dock-ico">🎧</span></button>
-        <button class="dock-btn" id="btn-suit" title="Full-body suit on/off (U)"><span class="dock-ico">🦸</span></button>
-        <button class="dock-btn" id="btn-style" title="Comic print look (S)"><span class="dock-ico">🎨</span></button>
+        <button class="dock-btn" id="btn-look" title="Change comic world (L)"><span class="dock-ico">🎨</span></button>
+        <button class="dock-btn" id="btn-fx" title="Particle style (F)"><span class="dock-ico">✨</span></button>
+        <button class="dock-btn" id="btn-panels" title="Comic windows on/off"><span class="dock-ico">🖼️</span></button>
+        <button class="dock-btn" id="btn-music" title="Music (M)"><span class="dock-ico">🎵</span></button>
         <button class="dock-btn" id="btn-cam-switch" title="Front / back camera (V)"><span class="dock-ico">📷</span></button>
         <button class="dock-btn snap" id="btn-snap" title="Snapshot (C)"><span class="dock-ico">📸</span></button>
-        <button class="dock-btn" id="btn-kiosk" title="Fullscreen kiosk (K)"><span class="dock-ico">⛶</span></button>
-        <button class="dock-btn" id="btn-help" title="Gestures (?)"><span class="dock-ico">?</span></button>
+        <button class="dock-btn" id="btn-kiosk" title="Fullscreen (K)"><span class="dock-ico">⛶</span></button>
+        <button class="dock-btn" id="btn-help" title="Powers (?)"><span class="dock-ico">?</span></button>
       </div>
     </footer>
-    <input id="song-input" type="file" accept="audio/*" hidden />
 
     <button id="btn-show-ui" class="show-ui-pill hidden" title="Show controls (H)">⚡</button>
 
-    <!-- gesture cheat-sheet (icons only) -->
     <div id="help" class="help hidden">
       <div class="help-card">
+        <div class="help-row"><span>✋</span><i>energy orb · swing to fling</i></div>
+        <div class="help-row"><span>✊</span><i>hold to charge · open to BLAST</i></div>
+        <div class="help-row"><span>☝️</span><i>lightning beam</i></div>
         <div class="help-row"><span>🤟</span><i>web shot</i></div>
-        <div class="help-row"><span>✋</span><i>spider ring</i></div>
-        <div class="help-row"><span>✊</span><i>new suit</i></div>
-        <div class="help-row"><span>✌️</span><i>sense burst</i></div>
-        <div class="help-row"><span>🙌</span><i>everyone swaps</i></div>
+        <div class="help-row"><span>✌️</span><i>change the world</i></div>
+        <div class="help-row"><span>👐</span><i>portal between hands</i></div>
+        <div class="help-row"><span>🙌</span><i>everyone new suit</i></div>
       </div>
     </div>
 
@@ -70,8 +59,8 @@
       <div class="start-bg-halftone"></div>
       <div class="start-card">
         <h1 class="hero-title">SPIDER-VERSE LIVE</h1>
-        <p class="hero-desc">Step in. Become a <strong>Spider</strong> from the multiverse — full suit, your room stays live.</p>
-        <div class="gesture-icons" aria-hidden="true">🤟 ✋ ✊ ✌️ 🙌</div>
+        <p class="hero-desc">Step in. The world turns into a comic, you become a <strong>Spider</strong> — and your hands control the powers.</p>
+        <div class="gesture-icons" aria-hidden="true">✋ ✊ ☝️ 🤟 ✌️ 👐</div>
         <div class="start-actions">
           <button id="btn-start-cam" class="cta-btn primary">🕸️ ENTER</button>
           <button id="btn-start-demo" class="cta-btn secondary">🌀 PREVIEW</button>
@@ -80,7 +69,7 @@
           <div class="loader-bar"><div class="loader-fill" id="loader-fill"></div></div>
           <p id="loading-text">…</p>
         </div>
-        <p class="privacy-note">100 suits · free · runs on your device</p>
+        <p class="privacy-note">sound on 🔊 · 100 suits · runs on your device</p>
       </div>
     </div>
   </div>

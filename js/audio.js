@@ -134,6 +134,37 @@ class SpiderAudio {
     noise.start(now);
   }
 
+  // Charged-fist release: sub drop + noise crack
+  playBoom(strength = 1) {
+    if (!this.enabled) return;
+    this.init();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(140, now);
+    o.frequency.exponentialRampToValueAtTime(32, now + 0.45);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.5 * strength + 0.15, now + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
+    o.connect(g);
+    g.connect(this.ctx.destination);
+    o.start(now);
+    o.stop(now + 0.6);
+    const len = Math.floor(this.ctx.sampleRate * 0.25);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const n = this.ctx.createBufferSource();
+    n.buffer = buf;
+    const ng = this.ctx.createGain();
+    ng.gain.value = 0.22 * strength;
+    n.connect(ng);
+    ng.connect(this.ctx.destination);
+    n.start(now);
+  }
+
   // Spider-Sense tingle shimmer
   playSpiderSense() {
     if (!this.enabled) return;

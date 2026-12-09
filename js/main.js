@@ -1,5 +1,6 @@
-// SPIDER-VERSE LIVE MIRROR v2 — main orchestrator
-// Live background (untouched) + full-body suits + body auras + hand gestures + generative music
+// SPIDER-VERSE LIVE v3 — one clear idea:
+//   the whole world turns into a comic, people turn into graphic Spiders,
+//   and your HANDS are the controllers for particle super powers.
 
 import { UNIVERSES, getUniverseByIndex } from './universes.js';
 import { drawSpiderMask, drawSpiderChestAndAccessories } from './masks.js';
@@ -7,19 +8,16 @@ import { SpiderVFX } from './vfx.js';
 import { MultiverseTracker } from './tracker.js';
 import { spiderAudio } from './audio.js';
 import { music } from './music.js';
-import { AuraFX } from './fx.js';
 import { paintSuit } from './suit.js';
+import { ComicGL, LOOKS } from './comic.js';
+import { PowerEngine, THEMES } from './powers.js';
 
 const $ = (id) => document.getElementById(id);
-const on = (id, ev, fn) => {
-  const el = $(id);
-  if (el) el.addEventListener(ev, fn);
-};
+const on = (id, ev, fn) => $(id)?.addEventListener(ev, fn);
 
 const video = $('webcam');
 const canvas = $('stage');
 const ctx = canvas.getContext('2d', { alpha: false });
-
 const isMobile = window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 820;
 
 const state = {
@@ -28,12 +26,8 @@ const state = {
   facingMode: 'user',
   activeStream: null,
   mirror: true,
-  on2s: false,
-  comicStyle: true,
-  suit: true,
   uiHidden: false,
   lastVideoTime: -1,
-  lastPersonCaptureAt: 0,
   lastPeople: [],
   lastHands: [],
   fpsFrames: 0,
@@ -41,176 +35,146 @@ const state = {
   lastFrame: performance.now(),
   countKey: '',
   beat: 0,
+  segVote: 0,
+  silhouetteOk: false,
+  lookIdx: 0,
+  pal: LOOKS[0].rgb.map((c) => [...c]),
+  panels: true,
 };
 
 const vfx = new SpiderVFX();
-const fx = new AuraFX(isMobile);
+const comic = new ComicGL();
 const tracker = new MultiverseTracker(isMobile);
 
-// -------- offscreen layers ---------------------------------------------------
+const powers = new PowerEngine(isMobile, {
+  web: (hd) => {
+    const w = canvas.width;
+    const h = canvas.height;
+    spiderAudio.playThwip();
+    const p0 = hd.pts[9];
+    const d = hd.dir;
+    let t = 2400;
+    if (d.x > 0.001) t = Math.min(t, (w - 30 - p0.x) / d.x);
+    else if (d.x < -0.001) t = Math.min(t, (30 - p0.x) / d.x);
+    if (d.y > 0.001) t = Math.min(t, (h - 30 - p0.y) / d.y);
+    else if (d.y < -0.001) t = Math.min(t, (30 - p0.y) / d.y);
+    t = Math.max(120, t);
+    const col = hd.person ? hd.person.universe.accent : '#ff2a4b';
+    vfx.spawnWeb(p0.x, p0.y, p0.x + d.x * t, p0.y + d.y * t, '#ffffff', col);
+  },
+  look: () => nextLook(),
+  blast: (person) => {
+    vfx.triggerGlobalGlitch(0.8);
+    state.beat = 1;
+    if (person) {
+      tracker.swapPerson(person); // power-up transformation!
+      person.nameUntil = performance.now() + 2200;
+    }
+  },
+});
+
+// ---------------------------------------------------------------- layers
 const mk = () => {
   const c = document.createElement('canvas');
   return [c, c.getContext('2d')];
 };
 const [segMaskCanvas, segMaskCtx] = mk();
-const [personCanvas, personCtx] = mk(); // live person pixels (alpha = silhouette)
-const [shadeCanvas, shadeCtx] = mk(); // greyscale person (keeps real light & folds)
-const [suitCanvas, suitCtx] = mk(); // painted suit (clipped to silhouette)
-const [bodyCanvas, bodyCtx] = mk(); // final stylised bodies
-const [tintCanvas, tintCtx] = mk(); // accent-coloured silhouette (echo trail + chromatic rim)
-const [tinyCanvas, tinyCtx] = mk(); // low-res video for pixel-mosaic glitch
-tinyCanvas.width = 64;
-tinyCanvas.height = 36;
+const [personCanvas, personCtx] = mk(); // white silhouette (alpha only)
+const [inkCanvas, inkCtx] = mk(); // black silhouette (ink outline)
+const [tintCanvas, tintCtx] = mk(); // accent silhouette (neon rim)
+const [suitCanvas, suitCtx] = mk();
+const [bodyCanvas, bodyCtx] = mk();
+const [shadeCanvas, shadeCtx] = mk();
+const [bgCanvas, bgCtx] = mk(); // fallback comic bg when WebGL is unavailable
 let segImageData = null;
 
-function ensureSize(c, w, h) {
+function ensure(c, w, h) {
   if (c.width !== w || c.height !== h) {
     c.width = w;
     c.height = h;
   }
 }
 
-let halftoneTile = null;
-function getHalftone(target) {
-  if (halftoneTile) return halftoneTile;
+let dotPat = null;
+function halftone(target) {
+  if (dotPat) return dotPat;
   const t = document.createElement('canvas');
-  t.width = 12;
-  t.height = 12;
+  t.width = t.height = 10;
   const g = t.getContext('2d');
-  g.fillStyle = 'rgba(10, 8, 22, 0.2)';
+  g.fillStyle = 'rgba(10,6,24,0.24)';
   g.beginPath();
-  g.arc(3, 3, 1.6, 0, Math.PI * 2);
-  g.arc(9, 9, 1.3, 0, Math.PI * 2);
+  g.arc(2.5, 2.5, 1.6, 0, Math.PI * 2);
+  g.arc(7.5, 7.5, 1.3, 0, Math.PI * 2);
   g.fill();
-  halftoneTile = target.createPattern(t, 'repeat');
-  return halftoneTile;
+  dotPat = target.createPattern(t, 'repeat');
+  return dotPat;
 }
 
-// -------- tiny UI helpers -------------------------------------------------
+// ---------------------------------------------------------------- UI helpers
 let toastTimer = null;
-function showToast(msg) {
+function toast(msg) {
   const el = $('toast');
   if (!el) return;
   el.textContent = msg;
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 1700);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 1400);
 }
-
 function setCount(n) {
-  const key = String(n);
-  if (key === state.countKey) return;
-  state.countKey = key;
+  const k = String(n);
+  if (k === state.countKey) return;
+  state.countKey = k;
   const el = $('earth-counter');
   if (el) el.textContent = n === 0 ? '—' : `×${n}`;
 }
 
-// -------- geometry helpers --------------------------------------------------
-function chestOf(p, w, h) {
-  if (p.pose) {
-    const a = p.pose[11];
-    const b = p.pose[12];
-    const x = ((state.mirror ? 1 - a.x : a.x) + (state.mirror ? 1 - b.x : b.x)) * 0.5 * w;
-    const y = ((a.y + b.y) * 0.5) * h;
-    const sd = Math.hypot((a.x - b.x) * w, (a.y - b.y) * h);
-    return { x, y: y + sd * 0.45, size: Math.max(sd, p.faceWidth * 1.4) };
-  }
-  return { x: p.headCenter.x, y: p.headCenter.y + p.faceWidth * 1.8, size: p.faceWidth * 1.6 };
+function nextLook() {
+  state.lookIdx = (state.lookIdx + 1) % LOOKS.length;
+  vfx.triggerGlobalGlitch(0.55);
+  state.beat = 1;
 }
 
-function ringBurst(p, w, h, big = 1) {
-  const c = chestOf(p, w, h);
-  fx.spawnRing(c.x, c.y, c.size * 0.5, c.size * 2.2 * big, p.universe.accent, p.universe.secondary || '#ffffff', 1000);
-}
-
-// -------- tracker events ----------------------------------------------------
+// ---------------------------------------------------------------- tracker events
 tracker.onPersonEnter = (person) => {
   spiderAudio.playPortal();
   vfx.spawnEntryPortal(person.headCenter.x, person.headCenter.y + person.faceWidth * 0.45, person.faceWidth * 2.1, person.universe);
   vfx.triggerGlobalGlitch(0.5);
-  ringBurst(person, canvas.width, canvas.height, 1.2);
+  powers.burstFromPeople([person], canvas.width, canvas.height, state.mirror, 1.4);
 };
+tracker.onSwapGesture = () => swapAll();
+tracker.onProximitySense = () => spiderAudio.playSpiderSense();
 
-tracker.onSwapGesture = () => triggerUniverseSwap();
-
-tracker.onHandEvent = ({ type, hand, person }) => {
-  const w = canvas.width;
-  const h = canvas.height;
-  const now = performance.now();
-  const col = person ? person.universe.accent : '#ff2a4b';
-  if (type === 'web') {
-    spiderAudio.playThwip();
-    const p0 = hand.pts[9];
-    const d = hand.dir;
-    const margin = 30;
-    let t = 1600;
-    if (d.x > 0.001) t = Math.min(t, (w - margin - p0.x) / d.x);
-    else if (d.x < -0.001) t = Math.min(t, (margin - p0.x) / d.x);
-    if (d.y > 0.001) t = Math.min(t, (h - margin - p0.y) / d.y);
-    else if (d.y < -0.001) t = Math.min(t, (margin - p0.y) / d.y);
-    t = Math.max(120, t);
-    vfx.spawnWeb(p0.x, p0.y, p0.x + d.x * t, p0.y + d.y * t, '#ffffff', col);
-    fx.spawnRing(p0.x, p0.y, hand.size * 0.4, hand.size * 1.5, col, '#ffffff', 600);
-  } else if (type === 'fist') {
-    if (!person) return;
-    tracker.swapPerson(person);
-    person.nameUntil = now + 2600;
-    music.scratch();
-    vfx.spawnEntryPortal(person.headCenter.x, person.headCenter.y + person.faceWidth * 0.45, person.faceWidth * 1.9, person.universe);
-    vfx.triggerGlobalGlitch(0.85);
-    ringBurst(person, w, h, 1.3);
-  } else if (type === 'peace') {
-    spiderAudio.playSpiderSense();
-    if (person) {
-      person.spiderSense = 1;
-      for (let k = 0; k < 3; k++) setTimeout(() => ringBurst(person, w, h, 1 + k * 0.35), k * 160);
-    }
-    vfx.triggerGlobalGlitch(0.4);
-  }
-};
-
-tracker.onProximitySense = (a, b) => {
-  spiderAudio.playSpiderSense();
-  ringBurst(a, canvas.width, canvas.height, 0.8);
-  ringBurst(b, canvas.width, canvas.height, 0.8);
-};
-
-music.onBeat = () => {
-  state.beat = 1;
-  if (state.demoMode || !state.lastPeople.length) return;
-  for (const p of state.lastPeople) ringBurst(p, canvas.width, canvas.height, 0.9);
-};
-
-function triggerUniverseSwap() {
+function swapAll() {
   spiderAudio.playGlitch();
   music.scratch();
-  vfx.triggerGlobalGlitch(1.0);
+  vfx.triggerGlobalGlitch(1);
   const now = performance.now();
   if (state.demoMode) {
     demoShift = (demoShift + 7) % UNIVERSES.length;
-  } else {
-    tracker.shuffleAllUniverses();
-    for (const p of tracker.trackedPeople) {
-      p.nameUntil = now + 2600;
-      vfx.spawnEntryPortal(p.headCenter.x, p.headCenter.y + p.faceWidth * 0.45, p.faceWidth * 1.9, p.universe);
-      ringBurst(p, canvas.width, canvas.height, 1.3);
-    }
+    return;
   }
+  tracker.shuffleAllUniverses();
+  for (const p of tracker.trackedPeople) {
+    p.nameUntil = now + 2200;
+    vfx.spawnEntryPortal(p.headCenter.x, p.headCenter.y + p.faceWidth * 0.45, p.faceWidth * 1.9, p.universe);
+  }
+  powers.burstFromPeople(state.lastPeople, canvas.width, canvas.height, state.mirror, 1.2);
 }
 
-// -------- video + silhouette layers ---------------------------------------
-function drawVideoFrame(target, w, h) {
-  target.save();
-  if (state.mirror) {
-    target.translate(w, 0);
-    target.scale(-1, 1);
+let beatsSinceLook = 0;
+music.onBeat = () => {
+  state.beat = 1;
+  state.beatCount++;
+  beatsSinceLook++;
+  if (!state.demoMode) powers.burstFromPeople(state.lastPeople, canvas.width, canvas.height, state.mirror, 0.5);
+  if (beatsSinceLook >= 32) {
+    beatsSinceLook = 0;
+    nextLook(); // the world keeps changing with the music
   }
-  target.drawImage(video, 0, 0, w, h);
-  target.restore();
-}
+};
 
-function updateSegmentedPersonLayer(segMask, w, h) {
-  if (!segMask) return false;
+// ---------------------------------------------------------------- silhouette
+function updateSilhouette(segMask, w, h, people) {
   const mw = segMask.width;
   const mh = segMask.height;
   if (segMaskCanvas.width !== mw || segMaskCanvas.height !== mh) {
@@ -219,20 +183,27 @@ function updateSegmentedPersonLayer(segMask, w, h) {
     segImageData = segMaskCtx.createImageData(mw, mh);
   }
   const f = segMask.getAsFloat32Array();
+
+  // auto-detect an inverted mask: the nose of a detected face must be "person"
+  for (const p of people) {
+    const u = state.mirror ? 1 - p.headCenter.x / w : p.headCenter.x / w;
+    const v = p.headCenter.y / h;
+    const ix = Math.max(0, Math.min(mw - 1, Math.floor(u * mw)));
+    const iy = Math.max(0, Math.min(mh - 1, Math.floor(v * mh)));
+    state.segVote = Math.max(-30, Math.min(30, state.segVote + (f[iy * mw + ix] > 0.5 ? 1 : -1)));
+  }
+  const inv = state.segVote < 0;
   const px = segImageData.data;
   for (let i = 0; i < f.length; i++) {
-    const c = f[i];
-    const a = c <= 0.4 ? 0 : c >= 0.7 ? 255 : Math.floor(((c - 0.4) / 0.3) * 255);
+    const c = inv ? 1 - f[i] : f[i];
+    const a = c <= 0.42 ? 0 : c >= 0.72 ? 255 : Math.floor(((c - 0.42) / 0.3) * 255);
     const p = i * 4;
-    px[p] = 255;
-    px[p + 1] = 255;
-    px[p + 2] = 255;
+    px[p] = px[p + 1] = px[p + 2] = 255;
     px[p + 3] = a;
   }
   segMaskCtx.putImageData(segImageData, 0, 0);
 
-  ensureSize(personCanvas, w, h);
-  personCtx.globalCompositeOperation = 'source-over';
+  ensure(personCanvas, w, h);
   personCtx.clearRect(0, 0, w, h);
   personCtx.save();
   if (state.mirror) {
@@ -241,23 +212,51 @@ function updateSegmentedPersonLayer(segMask, w, h) {
   }
   personCtx.drawImage(segMaskCanvas, 0, 0, w, h);
   personCtx.restore();
-  personCtx.globalCompositeOperation = 'source-in';
-  drawVideoFrame(personCtx, w, h);
-  if (state.comicStyle) {
-    const pat = getHalftone(personCtx);
-    if (pat) {
-      personCtx.globalCompositeOperation = 'source-atop';
-      personCtx.fillStyle = pat;
-      personCtx.fillRect(0, 0, w, h);
-    }
-  }
-  personCtx.globalCompositeOperation = 'source-over';
 
-  // greyscale shading layer (restores real light/folds over the suit)
-  ensureSize(shadeCanvas, w, h);
+  const colorize = (target, tctx, fill) => {
+    ensure(target, w, h);
+    tctx.globalCompositeOperation = 'source-over';
+    tctx.clearRect(0, 0, w, h);
+    tctx.drawImage(personCanvas, 0, 0);
+    tctx.globalCompositeOperation = 'source-in';
+    tctx.fillStyle = fill;
+    tctx.fillRect(0, 0, w, h);
+    tctx.globalCompositeOperation = 'source-over';
+  };
+  colorize(inkCanvas, inkCtx, '#07040d');
+
+  let fill = '#ff2a4b';
+  if (people.length) {
+    const sorted = [...people].sort((a, b) => a.headCenter.x - b.headCenter.x);
+    const g = tintCtx.createLinearGradient(0, 0, w, 0);
+    let last = -1;
+    for (const p of sorted) {
+      let o = clamp01(p.headCenter.x / w);
+      if (o <= last) o = Math.min(1, last + 0.001);
+      last = o;
+      g.addColorStop(o, p.universe.accent);
+    }
+    fill = g;
+  }
+  colorize(tintCanvas, tintCtx, fill);
+  segMask.close?.();
+}
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
+
+function compositeBodies(people, bg, w, h, now) {
+  ensure(bodyCanvas, w, h);
+  bodyCtx.globalCompositeOperation = 'source-over';
+  bodyCtx.clearRect(0, 0, w, h);
+  bodyCtx.drawImage(bg, 0, 0, w, h); // comic-graded person
+  bodyCtx.globalCompositeOperation = 'destination-in';
+  bodyCtx.drawImage(personCanvas, 0, 0);
+  bodyCtx.globalCompositeOperation = 'source-over';
+
+  // greyscale comic shading, taken before the suit covers the person
+  ensure(shadeCanvas, w, h);
   shadeCtx.globalCompositeOperation = 'source-over';
   shadeCtx.clearRect(0, 0, w, h);
-  shadeCtx.drawImage(personCanvas, 0, 0);
+  shadeCtx.drawImage(bodyCanvas, 0, 0);
   shadeCtx.globalCompositeOperation = 'saturation';
   shadeCtx.fillStyle = '#808080';
   shadeCtx.fillRect(0, 0, w, h);
@@ -265,43 +264,11 @@ function updateSegmentedPersonLayer(segMask, w, h) {
   shadeCtx.drawImage(personCanvas, 0, 0);
   shadeCtx.globalCompositeOperation = 'source-over';
 
-  // accent tint (gradient across people by their x position)
-  ensureSize(tintCanvas, w, h);
-  tintCtx.globalCompositeOperation = 'source-over';
-  tintCtx.clearRect(0, 0, w, h);
-  tintCtx.drawImage(personCanvas, 0, 0);
-  tintCtx.globalCompositeOperation = 'source-in';
-  const sorted = [...state.lastPeople].sort((a, b) => a.headCenter.x - b.headCenter.x);
-  if (sorted.length) {
-    const g = tintCtx.createLinearGradient(0, 0, w, 0);
-    let last = -1;
-    for (const p of sorted) {
-      let o = Math.max(0, Math.min(1, p.headCenter.x / w));
-      if (o <= last) o = Math.min(1, last + 0.001);
-      last = o;
-      g.addColorStop(o, p.universe.accent);
-    }
-    tintCtx.fillStyle = g;
-  } else {
-    tintCtx.fillStyle = '#ff2a4b';
-  }
-  tintCtx.fillRect(0, 0, w, h);
-  tintCtx.globalCompositeOperation = 'source-over';
-  return true;
-}
-
-function compositeBodies(people, w, h, now) {
-  ensureSize(suitCanvas, w, h);
+  ensure(suitCanvas, w, h);
   suitCtx.globalCompositeOperation = 'source-over';
   suitCtx.clearRect(0, 0, w, h);
   let any = false;
-  if (state.suit) {
-    for (const p of people) any = paintSuit(suitCtx, p, w, h, state.mirror, now) || any;
-  }
-  ensureSize(bodyCanvas, w, h);
-  bodyCtx.globalCompositeOperation = 'source-over';
-  bodyCtx.clearRect(0, 0, w, h);
-  bodyCtx.drawImage(personCanvas, 0, 0);
+  for (const p of people) any = paintSuit(suitCtx, p, w, h, state.mirror, now) || any;
   if (any) {
     suitCtx.globalCompositeOperation = 'destination-in';
     suitCtx.drawImage(personCanvas, 0, 0);
@@ -309,8 +276,7 @@ function compositeBodies(people, w, h, now) {
     bodyCtx.drawImage(suitCanvas, 0, 0);
     bodyCtx.globalCompositeOperation = 'soft-light';
     bodyCtx.drawImage(shadeCanvas, 0, 0);
-    bodyCtx.globalCompositeOperation = 'soft-light';
-    bodyCtx.globalAlpha = 0.5;
+    bodyCtx.globalAlpha = 0.6;
     bodyCtx.drawImage(shadeCanvas, 0, 0);
     bodyCtx.globalAlpha = 1;
     bodyCtx.globalCompositeOperation = 'source-over';
@@ -318,152 +284,203 @@ function compositeBodies(people, w, h, now) {
   return bodyCanvas;
 }
 
-// -------- cinematic grade ----------------------------------------------------
-function gradeBackground(w, h, bass) {
-  ctx.save();
-  ctx.globalCompositeOperation = 'soft-light';
-  const g = ctx.createLinearGradient(0, 0, w, h);
-  g.addColorStop(0, `rgba(255,0,170,${0.38 + bass * 0.25})`);
-  g.addColorStop(1, `rgba(0,200,255,${0.38 + bass * 0.25})`);
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, w, h);
-  ctx.restore();
-  if (state.comicStyle) {
-    const pat = getHalftone(ctx);
-    if (pat) {
-      ctx.save();
-      ctx.globalAlpha = 0.55;
-      ctx.fillStyle = pat;
-      ctx.fillRect(0, 0, w, h);
-      ctx.restore();
-    }
-  }
+// ---------------------------------------------------------------- comic world
+function updatePalette(dt) {
+  const target = LOOKS[state.lookIdx].rgb;
+  const k = 1 - Math.exp(-dt * 5);
+  for (let i = 0; i < 4; i++) for (let c = 0; c < 3; c++) state.pal[i][c] += (target[i][c] - state.pal[i][c]) * k;
 }
 
-function vignette(w, h, beat) {
-  const g = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.45, w / 2, h / 2, Math.max(w, h) * 0.75);
-  g.addColorStop(0, 'rgba(8,0,20,0)');
-  g.addColorStop(1, 'rgba(8,0,20,0.6)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, w, h);
-  if (beat > 0.02) {
+function renderWorld(w, h) {
+  if (comic.ok) {
+    const out = comic.render(video, state.mirror, state.pal, state.beat * 0.8, w, h);
+    if (out) return out;
+  }
+  // fallback: soft comic grade in 2D
+  ensure(bgCanvas, w, h);
+  bgCtx.save();
+  if (state.mirror) {
+    bgCtx.translate(w, 0);
+    bgCtx.scale(-1, 1);
+  }
+  bgCtx.drawImage(video, 0, 0, w, h);
+  bgCtx.restore();
+  bgCtx.globalCompositeOperation = 'soft-light';
+  const g = bgCtx.createLinearGradient(0, 0, w, h);
+  g.addColorStop(0, 'rgba(255,0,170,0.5)');
+  g.addColorStop(1, 'rgba(0,200,255,0.5)');
+  bgCtx.fillStyle = g;
+  bgCtx.fillRect(0, 0, w, h);
+  bgCtx.globalCompositeOperation = 'source-over';
+  const pat = halftone(bgCtx);
+  if (pat) {
+    bgCtx.fillStyle = pat;
+    bgCtx.fillRect(0, 0, w, h);
+  }
+  return bgCanvas;
+}
+
+// floating comic "windows" into other universes (like the reference frames)
+function drawPanels(src, w, h, now) {
+  const look = LOOKS[state.lookIdx];
+  const n = isMobile ? 2 : 3;
+  const defs = [
+    { ax: 0.14, ay: 0.2, sw: 0.22, sh: 0.34, rot: -0.05, sx: 0.55, sy: 0.15 },
+    { ax: 0.8, ay: 0.55, sw: 0.2, sh: 0.3, rot: 0.04, sx: 0.1, sy: 0.55 },
+    { ax: 0.82, ay: 0.16, sw: 0.16, sh: 0.22, rot: 0.06, sx: 0.4, sy: 0.4 },
+  ];
+  for (let i = 0; i < n; i++) {
+    const d = defs[i];
+    const pw = w * d.sw * (1 + state.beat * 0.025);
+    const ph = h * d.sh * (1 + state.beat * 0.025);
+    const x = w * d.ax + Math.sin(now / 1700 + i * 2.1) * 10;
+    const y = h * d.ay + Math.cos(now / 1400 + i * 1.3) * 12;
     ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.fillStyle = `rgba(255,40,120,${beat * 0.06})`;
-    ctx.fillRect(0, 0, w, h);
+    ctx.translate(x, y);
+    ctx.rotate(d.rot + Math.sin(now / 2300 + i) * 0.012);
+    ctx.shadowColor = 'rgba(0,0,0,0.5)';
+    ctx.shadowBlur = 18;
+    ctx.fillStyle = '#07040d';
+    ctx.fillRect(-pw / 2 - 7, -ph / 2 - 7, pw + 14, ph + 14);
+    ctx.shadowBlur = 0;
+    ctx.beginPath();
+    ctx.rect(-pw / 2, -ph / 2, pw, ph);
+    ctx.clip();
+    const sw = src.width * d.sw * 0.9;
+    const sh = src.height * d.sh * 0.9;
+    ctx.drawImage(src, src.width * d.sx, src.height * d.sy, sw, sh, -pw / 2, -ph / 2, pw, ph);
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = `${look.border[i % 3]}aa`;
+    ctx.fillRect(-pw / 2, -ph / 2, pw, ph);
+    ctx.globalCompositeOperation = 'source-over';
+    const pat = halftone(ctx);
+    if (pat) {
+      ctx.fillStyle = pat;
+      ctx.fillRect(-pw / 2, -ph / 2, pw, ph);
+    }
+    ctx.restore();
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(d.rot + Math.sin(now / 2300 + i) * 0.012);
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = look.border[i % 3];
+    ctx.strokeRect(-pw / 2, -ph / 2, pw, ph);
     ctx.restore();
   }
 }
 
-const LEGACY_AURAS = new Set(['doodles', 'cyber', 'mumbattan', 'gold', 'watercolor', 'punk']);
-
-// -------- shared per-person drawing (live + demo) -----------------------------
-function drawPeopleOverlays(people, w, h, now) {
-  for (const person of people) {
-    if (person.pose) drawSpiderChestAndAccessories(ctx, person, w, h, state.mirror, now);
-    const head = person.landmarks ? drawSpiderMask(ctx, person, w, h, state.mirror, now) : null;
-    const sense = person.universe.id === 'c2' ? Math.max(0.6, person.spiderSense) : person.spiderSense;
-    if (sense > 0.12 && head) vfx.drawSpiderSense(ctx, head.center, head.faceWidth, now, sense);
-    if (now < person.nameUntil) {
-      vfx.drawPersonBadge(ctx, person, Math.min(1, (person.nameUntil - now) / 500));
-    }
-  }
+function vignette(w, h) {
+  const g = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.5, w / 2, h / 2, Math.max(w, h) * 0.78);
+  g.addColorStop(0, 'rgba(8,0,20,0)');
+  g.addColorStop(1, 'rgba(8,0,20,0.5)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
 }
 
-// ======================================================================
-// DEMO MODE (no camera) — 3 virtual spiders so you can preview everything
-// ======================================================================
+const GESTURE_ICON = { palm: '✋', fist: '✊', point: '☝️', web: '🤟', peace: '✌️' };
+function drawHandBadges() {
+  ctx.save();
+  ctx.font = `${isMobile ? 26 : 30}px sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const hd of state.lastHands) {
+    const ic = GESTURE_ICON[hd.gesture];
+    if (!ic || hd.streak < 2) continue;
+    ctx.globalAlpha = 0.9;
+    ctx.fillText(ic, hd.x, hd.pts[0].y + hd.size * 0.9);
+  }
+  ctx.restore();
+}
+
+// ================================================================ DEMO MODE
 let demoShift = 0;
-function renderDemoMode(time, dt) {
+function renderDemo(now, dt) {
   const w = canvas.width;
   const h = canvas.height;
-  const bass = music.level.bass;
-
-  const bg = ctx.createLinearGradient(0, 0, 0, h);
-  bg.addColorStop(0, '#1f2430');
-  bg.addColorStop(1, '#191c24');
+  const bg = ctx.createLinearGradient(0, 0, w, h);
+  const pal = LOOKS[state.lookIdx].pal;
+  bg.addColorStop(0, pal[1]);
+  bg.addColorStop(0.55, pal[2]);
+  bg.addColorStop(1, pal[0]);
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
-  gradeBackground(w, h, bass);
-
-  const people = [0, 1, 3].map((b, slot) => {
+  const pat = halftone(ctx);
+  ctx.fillStyle = pat;
+  ctx.fillRect(0, 0, w, h);
+  state.lastPeople = [];
+  setCount(3);
+  [0, 1, 3].forEach((b, slot) => {
     const u = getUniverseByIndex(b * 5 + demoShift);
-    const cx = w * (0.24 + slot * 0.26) + Math.sin(time * 0.0014 + slot * 2) * 24;
-    const cy = h * 0.42 + Math.cos(time * 0.002 + slot) * 10;
-    return {
-      id: slot + 1,
-      universe: u,
-      headCenter: { x: cx, y: cy },
-      faceWidth: Math.min(w, h) * 0.14,
-      spiderSense: slot === 1 ? 0.9 : 0.3,
-      nameUntil: 0,
-      pose: null,
-    };
-  });
-  state.lastPeople = people;
-  setCount(people.length);
-
-  vfx.renderBackPortals(ctx, time);
-  for (const p of people) {
-    if (LEGACY_AURAS.has(p.universe.auraStyle)) vfx.drawPersonAura(ctx, p, w, h, false, time);
-    fx.emitFromPerson(p, w, h, false, bass);
-    fx.drawWebGrid(ctx, p.headCenter.x, p.headCenter.y + p.faceWidth, p.faceWidth, p.universe.accent, bass, time);
-    const r = p.faceWidth * 0.62;
-    const { x, y } = p.headCenter;
+    const x = w * (0.24 + slot * 0.26) + Math.sin(now * 0.0014 + slot * 2) * 24;
+    const y = h * 0.42 + Math.cos(now * 0.002 + slot) * 10;
+    const r = Math.min(w, h) * 0.09;
     ctx.save();
-    ctx.shadowColor = p.universe.rimColor;
-    ctx.shadowBlur = 18;
-    ctx.fillStyle = p.universe.torso;
+    ctx.shadowColor = '#07040d';
+    ctx.fillStyle = u.torso;
+    ctx.strokeStyle = '#07040d';
+    ctx.lineWidth = 6;
     ctx.beginPath();
     ctx.ellipse(x, y + r * 2.6, r * 1.5, r * 1.8, 0, Math.PI, Math.PI * 2);
     ctx.fill();
-    ctx.restore();
-    ctx.save();
+    ctx.stroke();
     ctx.beginPath();
     ctx.ellipse(x, y, r * 0.85, r * 1.05, 0, 0, Math.PI * 2);
-    ctx.fillStyle = p.universe.maskBase;
+    ctx.fillStyle = u.maskBase;
     ctx.fill();
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = '#09080f';
     ctx.stroke();
-    [-1, 1].forEach((side) => {
-      ctx.save();
-      ctx.translate(x + side * r * 0.34, y - r * 0.05);
-      ctx.scale(side, 1);
+    [-1, 1].forEach((s) => {
       ctx.beginPath();
-      ctx.moveTo(-r * 0.22, r * 0.1);
-      ctx.bezierCurveTo(-r * 0.1, -r * 0.28, r * 0.2, -r * 0.32, r * 0.32, -r * 0.14);
-      ctx.bezierCurveTo(r * 0.28, r * 0.2, 0, r * 0.3, -r * 0.22, r * 0.1);
-      ctx.closePath();
-      ctx.fillStyle = p.universe.eyeInner;
+      ctx.ellipse(x + s * r * 0.34, y - r * 0.05, r * 0.26, r * 0.17, s * 0.3, 0, Math.PI * 2);
+      ctx.fillStyle = u.eyeInner;
       ctx.fill();
-      ctx.lineWidth = 5;
-      ctx.strokeStyle = p.universe.eyeRim;
+      ctx.strokeStyle = u.eyeRim;
+      ctx.lineWidth = 4;
       ctx.stroke();
-      ctx.restore();
     });
     ctx.restore();
-    if (p.spiderSense > 0.2) vfx.drawSpiderSense(ctx, p.headCenter, p.faceWidth, time, p.spiderSense);
+  });
+  // demo "hand": your mouse / finger acts like a palm (hold to charge, release to blast)
+  const hands = demoPointer.down
+    ? [{ id: 1, gesture: demoPointer.gesture, streak: 10, x: demoPointer.x, y: demoPointer.y, size: 60, pts: Array.from({ length: 21 }, () => ({ x: demoPointer.x, y: demoPointer.y })), dir: { x: 1, y: -0.4 }, person: null }]
+    : [];
+  if (hands[0]) {
+    hands[0].pts[8] = { x: demoPointer.x + 20, y: demoPointer.y - 8 };
+    hands[0].pts[5] = { x: demoPointer.x, y: demoPointer.y };
   }
-  fx.update(dt);
-  fx.drawRings(ctx, time);
-  fx.drawParticles(ctx);
-  vfx.renderForeground(ctx, w, h, time);
-  vignette(w, h, state.beat);
+  powers.update(dt, now, hands, [], w, h, music.level.bass);
+  powers.draw(ctx, now, music.level.bass);
+  vfx.renderForeground(ctx, w, h, now);
+  vignette(w, h);
 }
+const demoPointer = { down: false, x: 0, y: 0, gesture: 'palm' };
+canvas.addEventListener('pointerdown', (e) => {
+  if (!state.demoMode) return;
+  const r = canvas.getBoundingClientRect();
+  demoPointer.down = true;
+  demoPointer.gesture = e.shiftKey ? 'point' : e.ctrlKey ? 'fist' : 'palm';
+  demoPointer.x = ((e.clientX - r.left) / r.width) * canvas.width;
+  demoPointer.y = ((e.clientY - r.top) / r.height) * canvas.height;
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!demoPointer.down) return;
+  const r = canvas.getBoundingClientRect();
+  demoPointer.x = ((e.clientX - r.left) / r.width) * canvas.width;
+  demoPointer.y = ((e.clientY - r.top) / r.height) * canvas.height;
+});
+window.addEventListener('pointerup', () => {
+  demoPointer.down = false;
+});
 
-// ======================================================================
-// LIVE LOOP
-// ======================================================================
+// ================================================================ LIVE LOOP
 function renderLoop(now) {
   if (!state.running) return;
   requestAnimationFrame(renderLoop);
-
   const dt = Math.min(0.05, (now - state.lastFrame) / 1000);
   state.lastFrame = now;
   music.update(now);
   const bass = music.level.bass;
-  state.beat = Math.max(0, state.beat - dt * 2.6);
+  state.beat = Math.max(0, state.beat - dt * 3);
+  updatePalette(dt);
 
   state.fpsFrames++;
   if (now - state.fpsLastCheck >= 600) {
@@ -474,99 +491,94 @@ function renderLoop(now) {
   }
 
   if (state.demoMode) {
-    renderDemoMode(now, dt);
+    renderDemo(now, dt);
     return;
   }
   if (!video || video.readyState < 2) return;
-
   const w = canvas.width;
   const h = canvas.height;
 
-  let segMask = null;
   if (video.currentTime !== state.lastVideoTime) {
     state.lastVideoTime = video.currentTime;
-    const refresh = !state.on2s || now - state.lastPersonCaptureAt >= 75;
-    const res = tracker.processFrame(video, now, w, h, state.mirror, refresh);
+    const res = tracker.processFrame(video, now, w, h, state.mirror, true);
     state.lastPeople = res.people;
     state.lastHands = res.hands;
-    segMask = res.segMask;
-    if (segMask && refresh) {
-      updateSegmentedPersonLayer(segMask, w, h);
-      state.lastPersonCaptureAt = now;
+    for (const p of res.people) p.mirrorX = state.mirror;
+    if (res.segMask) {
+      updateSilhouette(res.segMask, w, h, res.people);
+      state.silhouetteOk = true;
     }
   }
   const people = state.lastPeople;
   setCount(people.length);
 
-  // LAYER 1 — the REAL room (live, smooth), graded
-  drawVideoFrame(ctx, w, h);
-  gradeBackground(w, h, bass);
-
-  // LAYER 2 — surroundings (behind the bodies)
-  const needsTiny = people.some((p) => p.universe.auraStyle === 'glitch' || p.universe.auraStyle === 'pixel');
-  if (needsTiny) tinyCtx.drawImage(canvas, 0, 0, 64, 36);
-  fx.updateTrail(tintCanvas.width ? tintCanvas : null, w, h);
-  if (people.length) fx.drawTrail(ctx, w, h, bass);
+  // 1) the whole world as a comic
+  const world = renderWorld(w, h);
+  ctx.drawImage(world, 0, 0, w, h);
+  if (state.panels) drawPanels(world, w, h, now);
 
   vfx.renderBackPortals(ctx, now);
-  for (const p of people) {
-    const c = chestOf(p, w, h);
-    fx.drawWebGrid(ctx, c.x, c.y, c.size, p.universe.accent, bass, now);
-    if (LEGACY_AURAS.has(p.universe.auraStyle)) vfx.drawPersonAura(ctx, p, w, h, state.mirror, now);
-    if (p.universe.auraStyle === 'glitch' || p.universe.auraStyle === 'pixel') {
-      fx.drawPixelBurst(ctx, tinyCanvas, w, h, c.x, c.y, c.size * 1.5, now, p.universe.accent, '#00f0ff');
-    }
-    if (p.universe.flags.has('wings')) fx.drawWings(ctx, p, w, h, state.mirror, now);
-  }
 
-  // LAYER 3 — bodies: real person → full-body suit → real light on top
-  if (personCanvas.width === w && personCanvas.height === h && people.length) {
-    const body = compositeBodies(people, w, h, now);
-    if (state.comicStyle) {
-      // Spider-Verse CMYK misregistration rim (cheap: coloured silhouettes, no blur)
+  // 2) bodies → graphic spiders
+  if (!state.silhouetteOk && people.length) {
+    // safety net (no segmentation model): paint the suit straight from the skeleton
+    ensure(suitCanvas, w, h);
+    suitCtx.globalCompositeOperation = 'source-over';
+    suitCtx.clearRect(0, 0, w, h);
+    let any = false;
+    for (const p of people) any = paintSuit(suitCtx, p, w, h, state.mirror, now) || any;
+    if (any) {
       ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 0.5 + bass * 0.3;
-      ctx.drawImage(tintCanvas, -5, 0, w, h);
-      ctx.globalAlpha = 0.35;
-      ctx.drawImage(tintCanvas, 5, 2, w, h);
+      ctx.shadowColor = '#07040d';
+      for (const [dx, dy] of [[-3, 0], [3, 0], [0, -3], [0, 3]]) {
+        ctx.shadowOffsetX = dx;
+        ctx.shadowOffsetY = dy;
+        ctx.shadowBlur = 0;
+        ctx.drawImage(suitCanvas, 0, 0, w, h);
+      }
       ctx.restore();
-    }
-    ctx.drawImage(body, 0, 0, w, h);
-  }
-
-  // LAYER 4 — masks, emblems, sense, names, rings, particles
-  drawPeopleOverlays(people, w, h, now);
-
-  for (const hd of state.lastHands) {
-    if (hd.gesture === 'palm' && hd.streak >= 4) {
-      const u = hd.person ? hd.person.universe : UNIVERSES[0];
-      const grow = Math.min(1, (hd.streak - 3) / 6);
-      const c = hd.pts[9];
-      fx.drawWebRing(ctx, c.x, c.y, hd.size * (1.1 + 0.5 * grow) * (1 + bass * 0.12), u.accent, u.secondary || '#ffffff', now, 0.95 * grow, 1);
-      fx.drawWebRing(ctx, c.x, c.y, hd.size * 0.62 * grow, '#ffffff', u.accent, now, 0.7 * grow, -1.6);
+      ctx.drawImage(suitCanvas, 0, 0, w, h);
     }
   }
+  if (state.silhouetteOk && personCanvas.width === w && people.length) {
+    // ink outline (comic contour)
+    const o = isMobile ? 3 : 3.5;
+    for (const [dx, dy] of isMobile ? [[-o, 0], [o, 0], [0, -o], [0, o]] : [[-o, 0], [o, 0], [0, -o], [0, o], [-o, -o], [o, o], [-o, o], [o, -o]]) {
+      ctx.drawImage(inkCanvas, dx, dy, w, h);
+    }
+    // neon rim (cheap CMYK misregistration)
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.45 + bass * 0.35;
+    ctx.drawImage(tintCanvas, -6, 0, w, h);
+    ctx.globalAlpha = 0.3;
+    ctx.drawImage(tintCanvas, 6, 2, w, h);
+    ctx.restore();
+    ctx.drawImage(compositeBodies(people, world, w, h, now), 0, 0, w, h);
+  }
 
-  for (const p of people) fx.emitFromPerson(p, w, h, state.mirror, bass);
-  fx.update(dt);
-  fx.drawRings(ctx, now);
-  fx.drawParticles(ctx);
+  // 3) faces, emblems, short name tags
+  for (const person of people) {
+    if (person.pose) drawSpiderChestAndAccessories(ctx, person, w, h, state.mirror, now);
+    const head = person.landmarks ? drawSpiderMask(ctx, person, w, h, state.mirror, now) : null;
+    if (person.spiderSense > 0.6 && head) vfx.drawSpiderSense(ctx, head.center, head.faceWidth, now, person.spiderSense);
+    if (now < person.nameUntil) vfx.drawPersonBadge(ctx, person, Math.min(1, (person.nameUntil - now) / 500));
+  }
 
-  // LAYER 5 — web shots, glitch slices, vignette
+  // 4) hand-controlled powers + particles
+  powers.update(dt, now, state.lastHands, people, w, h, bass);
+  powers.draw(ctx, now, bass);
+  drawHandBadges();
+
   vfx.renderForeground(ctx, w, h, now);
-  vignette(w, h, state.beat);
+  vignette(w, h);
 }
 
-// ======================================================================
-// SNAPSHOT
-// ======================================================================
-function captureComicCover() {
+// ================================================================ snapshot
+function snap() {
   const f = $('flash-overlay');
-  if (f) {
-    f.classList.add('flash');
-    setTimeout(() => f.classList.remove('flash'), 60);
-  }
+  f?.classList.add('flash');
+  setTimeout(() => f?.classList.remove('flash'), 60);
   spiderAudio.playGlitch();
   const out = document.createElement('canvas');
   out.width = canvas.width;
@@ -574,28 +586,17 @@ function captureComicCover() {
   const o = out.getContext('2d');
   o.drawImage(canvas, 0, 0);
   const pad = Math.max(12, Math.floor(out.width * 0.014));
-  o.strokeStyle = '#ffffff';
+  o.strokeStyle = '#fff';
   o.lineWidth = pad;
   o.strokeRect(pad / 2, pad / 2, out.width - pad, out.height - pad);
-  const bh = Math.max(54, Math.floor(out.height * 0.08));
-  o.fillStyle = 'rgba(10,8,20,0.86)';
-  o.fillRect(pad, pad, out.width - pad * 2, bh);
-  o.font = `700 ${Math.floor(bh * 0.64)}px "Bangers", cursive`;
-  o.textBaseline = 'middle';
-  o.fillStyle = '#ff1e42';
-  o.fillText('SPIDER-VERSE', pad + 22, pad + bh * 0.54 + 3);
-  o.fillStyle = '#ffffff';
-  o.fillText('SPIDER-VERSE', pad + 18, pad + bh * 0.54);
   const a = document.createElement('a');
   a.download = `spider-verse-${Date.now()}.png`;
   a.href = out.toDataURL('image/png');
   a.click();
-  showToast('📸');
+  toast('📸');
 }
 
-// ======================================================================
-// STARTUP
-// ======================================================================
+// ================================================================ startup
 async function openCameraStream(facingMode) {
   if (state.activeStream) {
     state.activeStream.getTracks().forEach((t) => t.stop());
@@ -620,116 +621,96 @@ async function openCameraStream(facingMode) {
   await video.play();
   const vw = video.videoWidth || 1280;
   const vh = video.videoHeight || 720;
-  const cap = isMobile ? 960 : 1280;
-  const k = Math.min(1, cap / Math.max(vw, vh));
+  const k = Math.min(1, (isMobile ? 900 : 1280) / Math.max(vw, vh));
   canvas.width = Math.round(vw * k);
   canvas.height = Math.round(vh * k);
   state.lastVideoTime = -1;
 }
 
-async function startWebcamExperience() {
+function startSong() {
+  // must run inside the click so iOS/Chrome allow audio
+  music.playUrl('assets/theme.mp3').then((ok) => {
+    $('btn-music')?.classList.toggle('active', true);
+    if (!ok) console.warn('Using generated beat');
+  });
+}
+
+async function startLive() {
   spiderAudio.init();
+  startSong();
   const bStart = $('btn-start-cam');
   const bDemo = $('btn-start-demo');
   if (bStart) bStart.disabled = true;
   if (bDemo) bDemo.disabled = true;
   $('loading-status')?.classList.remove('hidden');
-  const setProgress = (pct, msg) => {
+  const prog = (pct, msg) => {
     const f = $('loader-fill');
     const t = $('loading-text');
     if (f) f.style.width = `${pct}%`;
     if (t) t.textContent = msg;
   };
   try {
-    setProgress(8, 'Camera…');
+    prog(8, 'Camera…');
     await openCameraStream(state.facingMode);
-    await tracker.init(setProgress);
+    await tracker.init(prog);
     state.demoMode = false;
     state.running = true;
     $('start-screen')?.classList.add('hidden');
     spiderAudio.playPortal();
-    music.start();
-    $('btn-music')?.classList.add('active');
     state.lastFrame = performance.now();
     requestAnimationFrame(renderLoop);
   } catch (err) {
     console.error(err);
     if (bStart) bStart.disabled = false;
     if (bDemo) bDemo.disabled = false;
-    setProgress(0, `Couldn't start: ${err.message || err}`);
+    prog(0, `Couldn't start: ${err.message || err}`);
   }
 }
 
-function startDemoExperience() {
+function startDemo() {
   spiderAudio.init();
+  startSong();
   canvas.width = 1280;
   canvas.height = 720;
   state.demoMode = true;
   state.running = true;
   $('start-screen')?.classList.add('hidden');
-  vfx.toggleRoomPortal(canvas.width, canvas.height);
-  $('btn-portal')?.classList.add('active');
-  spiderAudio.playPortal();
-  music.start();
-  $('btn-music')?.classList.add('active');
+  toast('🖱️ hold = ✋  ·  ctrl = ✊  ·  shift = ☝️');
   state.lastFrame = performance.now();
   requestAnimationFrame(renderLoop);
 }
 
-function toggleUIHidden(force) {
+function toggleUI(force) {
   state.uiHidden = force !== undefined ? force : !state.uiHidden;
   $('app')?.classList.toggle('ui-hidden', state.uiHidden);
   $('btn-show-ui')?.classList.toggle('hidden', !state.uiHidden);
 }
 
-// -------- buttons ---------------------------------------------------------
-on('btn-start-cam', 'click', startWebcamExperience);
-on('btn-start-demo', 'click', startDemoExperience);
-on('btn-glitch', 'click', triggerUniverseSwap);
-
-on('btn-portal', 'click', () => {
-  const active = vfx.toggleRoomPortal(canvas.width, canvas.height);
-  $('btn-portal').classList.toggle('active', active);
-  if (active) spiderAudio.playPortal();
+on('btn-start-cam', 'click', startLive);
+on('btn-start-demo', 'click', startDemo);
+on('btn-glitch', 'click', swapAll);
+on('btn-look', 'click', nextLook);
+on('btn-fx', 'click', () => {
+  const t = powers.cycleTheme();
+  toast(`✨ ${t.id}`);
 });
-
-on('btn-ring', 'click', () => {
-  spiderAudio.playSpiderSense();
-  for (const p of state.lastPeople) ringBurst(p, canvas.width, canvas.height, 1.4);
+on('btn-panels', 'click', () => {
+  state.panels = !state.panels;
+  $('btn-panels')?.classList.toggle('active', state.panels);
 });
-
 on('btn-music', 'click', () => {
   const playing = music.toggle();
-  $('btn-music').classList.toggle('active', playing);
-});
-
-on('btn-song', 'click', () => $('song-input')?.click());
-on('song-input', 'change', async (e) => {
-  const f = e.target.files && e.target.files[0];
-  if (!f) return;
-  await music.playFile(f);
-  $('btn-music')?.classList.add('active');
-  showToast('🎧');
-});
-
-on('btn-suit', 'click', () => {
-  state.suit = !state.suit;
-  $('btn-suit').classList.toggle('active', state.suit);
-});
-on('btn-style', 'click', () => {
-  state.comicStyle = !state.comicStyle;
-  $('btn-style').classList.toggle('active', state.comicStyle);
+  $('btn-music')?.classList.toggle('active', playing);
 });
 on('btn-cam-switch', 'click', async () => {
   if (state.demoMode || !state.running) return;
   try {
     await openCameraStream(state.facingMode === 'user' ? 'environment' : 'user');
-  } catch (err) {
-    showToast('📷 ✕');
-    console.warn(err);
+  } catch (e) {
+    toast('📷 ✕');
   }
 });
-on('btn-snap', 'click', captureComicCover);
+on('btn-snap', 'click', snap);
 on('btn-kiosk', 'click', async () => {
   if (!document.fullscreenElement) {
     try {
@@ -737,15 +718,15 @@ on('btn-kiosk', 'click', async () => {
     } catch {
       /* ignore */
     }
-    toggleUIHidden(true);
+    toggleUI(true);
   } else {
     await document.exitFullscreen().catch(() => {});
-    toggleUIHidden(false);
+    toggleUI(false);
   }
 });
 on('btn-show-ui', 'click', () => {
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-  toggleUIHidden(false);
+  toggleUI(false);
 });
 on('btn-help', 'click', () => $('help')?.classList.toggle('hidden'));
 on('help', 'click', () => $('help')?.classList.add('hidden'));
@@ -755,19 +736,16 @@ window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (k === ' ') {
     e.preventDefault();
-    triggerUniverseSwap();
-  } else if (k === 'p') $('btn-portal')?.click();
-  else if (k === 'r') $('btn-ring')?.click();
+    swapAll();
+  } else if (k === 'l') nextLook();
+  else if (k === 'f') $('btn-fx')?.click();
   else if (k === 'm') $('btn-music')?.click();
-  else if (k === 'u') $('btn-suit')?.click();
-  else if (k === 's') $('btn-style')?.click();
   else if (k === 'v') $('btn-cam-switch')?.click();
-  else if (k === '2') state.on2s = !state.on2s;
-  else if (k === 'c') captureComicCover();
-  else if (k === 'h') toggleUIHidden();
+  else if (k === 'c') snap();
+  else if (k === 'h') toggleUI();
   else if (k === 'k') $('btn-kiosk')?.click();
   else if (k === '?' || k === '/') $('btn-help')?.click();
 });
 
-$('btn-suit')?.classList.add('active');
-$('btn-style')?.classList.add('active');
+$('btn-panels')?.classList.add('active');
+void THEMES;

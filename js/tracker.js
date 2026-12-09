@@ -77,7 +77,7 @@ export class MultiverseTracker {
     try {
       this.imageSegmenter = await make(
         ImageSegmenter,
-        `${GCS}/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.task`,
+        `${GCS}/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite`,
         { outputCategoryMask: false, outputConfidenceMasks: true }
       );
     } catch (e) {
@@ -134,7 +134,12 @@ export class MultiverseTracker {
     if (runSegmentation && this.imageSegmenter) {
       try {
         const r = this.imageSegmenter.segmentForVideo(video, ts);
-        if (r.confidenceMasks && r.confidenceMasks.length) segMask = r.confidenceMasks[0];
+        const ms = r.confidenceMasks || [];
+        if (ms.length) {
+          // binary model: last mask = person; keep it, free the rest
+          segMask = ms[ms.length - 1];
+          for (let k = 0; k < ms.length - 1; k++) ms[k].close?.();
+        }
       } catch {
         segMask = null;
       }
