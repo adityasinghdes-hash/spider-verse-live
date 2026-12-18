@@ -95,7 +95,7 @@ export class PowerEngine {
     const seen = new Set();
 
     // two-hand portal?
-    const open = hands.filter((hd) => hd.gesture === 'palm' && hd.streak >= 3);
+    const open = [];
     let portalIds = null;
     if (open.length >= 2) {
       open.sort((a, b) => b.size - a.size);

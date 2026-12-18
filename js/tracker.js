@@ -101,7 +101,7 @@ export class MultiverseTracker {
   swapPerson(person) {
     person.universeIndex = this._freeIndex(person.universeIndex);
     person.universe = getUniverseByIndex(person.universeIndex);
-    person.glitchAmount = 1;
+    person.glitchAmount = 0;
   }
 
   shuffleAllUniverses() {
@@ -210,7 +210,7 @@ export class MultiverseTracker {
           hands: [],
           lastSeen: now,
           enteredAt: now,
-          glitchAmount: 1,
+          glitchAmount: 0,
           spiderSense: universe.id === 'c2' ? 0.9 : 0.4,
           nameUntil: now + 3200,
         };
@@ -314,7 +314,14 @@ export class MultiverseTracker {
     const middle = ext(12, 10);
     const ring = ext(16, 14);
     const pinky = ext(20, 18);
-    const thumb = dist(q[4], q[17]) > dist(q[3], q[17]) * 1.1;
+    const thumb = dist(q[4], q[17]) > dist(q[3], q[17]) * 1.1 && dist(q[4], q[5]) > dist(q[0], q[9]) * 0.5;
+    // "L" shape (thumb + index apart, others folded) → frame corner
+    if (index && !middle && !ring && !pinky && thumb) {
+      const a = { x: q[4].x - q[2].x, y: q[4].y - q[2].y };
+      const b = { x: q[8].x - q[5].x, y: q[8].y - q[5].y };
+      const ang = Math.acos(Math.max(-1, Math.min(1, (a.x * b.x + a.y * b.y) / ((Math.hypot(a.x, a.y) * Math.hypot(b.x, b.y)) || 1))));
+      if (ang > 0.9) return 'frame';
+    }
     if (index && middle && ring && pinky) return 'palm';
     if (index && pinky && !middle && !ring) return 'web';
     if (index && middle && !ring && !pinky) return 'peace';
@@ -367,6 +374,20 @@ export class MultiverseTracker {
       best.x = hd.x;
       best.y = hd.y;
       best.seen = now;
+      if (best.pts) {
+        for (let i = 0; i < 21; i++) {
+          hd.pts[i].x = best.pts[i].x + (hd.pts[i].x - best.pts[i].x) * 0.5;
+          hd.pts[i].y = best.pts[i].y + (hd.pts[i].y - best.pts[i].y) * 0.5;
+        }
+        hd.size = dist(hd.pts[0], hd.pts[9]);
+        hd.x = (hd.pts[0].x + hd.pts[9].x) / 2;
+        hd.y = (hd.pts[0].y + hd.pts[9].y) / 2;
+        const ddx = hd.pts[9].x - hd.pts[0].x;
+        const ddy = hd.pts[9].y - hd.pts[0].y;
+        const dl = Math.hypot(ddx, ddy) || 1;
+        hd.dir = { x: ddx / dl, y: ddy / dl };
+      }
+      best.pts = hd.pts.map((p) => ({ x: p.x, y: p.y }));
       hd.id = best.id;
       hd.streak = best.streak;
 

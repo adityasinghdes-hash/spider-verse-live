@@ -543,7 +543,7 @@ export function drawSpiderMask(ctx, person, w, h, mirror, time) {
   const head = buildHeadContour(landmarks, w, h, mirror);
 
   // Subtle periodic Spider-Verse dimensional hiccup + full transition glitch
-  const microGlitch = Math.sin(time * 0.011 + person.id * 4.7) > 0.985 ? 0.35 : 0;
+  const microGlitch = 0;
   const g = Math.max(glitchAmount, microGlitch);
   const jx = g > 0 ? (Math.random() - 0.5) * 20 * g : 0;
   const jy = g > 0 ? (Math.random() - 0.5) * 10 * g : 0;
