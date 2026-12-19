@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <meta name="theme-color" content="#08070f" />
-  <title>SPIDER-VERSE</title>
+  <meta name="theme-color" content="#06050c" />
+  <title>SHARDVERSE</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Bangers&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -17,10 +17,9 @@
 
     <footer id="hud-bottom" class="hud-bottom">
       <div class="dock">
-        <button class="dock-btn accent" id="btn-glitch" title="New suits"><span class="dock-ico">⚡</span></button>
-        <button class="dock-btn" id="btn-frame" title="Window (W)"><span class="dock-ico">🖼️</span></button>
-        <button class="dock-btn" id="btn-look" title="Look (L)"><span class="dock-ico">🎨</span></button>
-        <button class="dock-btn" id="btn-fx" title="Particles (F)"><span class="dock-ico">✨</span></button>
+        <button class="dock-btn accent" id="btn-shatter" title="Shatter (Space)"><span class="dock-ico">💥</span></button>
+        <button class="dock-btn" id="btn-frame" title="Neon Window (W)"><span class="dock-ico">🖼️</span></button>
+        <button class="dock-btn" id="btn-look" title="Shift Prism (L)"><span class="dock-ico">🌈</span></button>
         <button class="dock-btn" id="btn-music" title="Music (M)"><span class="dock-ico">🎵</span></button>
         <button class="dock-btn" id="btn-cam-switch" title="Camera (V)"><span class="dock-ico">📷</span></button>
         <button class="dock-btn snap" id="btn-snap" title="Snapshot (C)"><span class="dock-ico">📸</span></button>
@@ -29,31 +28,27 @@
       </div>
     </footer>
 
-    <button id="btn-show-ui" class="show-ui-pill hidden" title="Controls (H)">⚡</button>
+    <button id="btn-show-ui" class="show-ui-pill hidden" title="Controls (H)">✨</button>
 
     <div id="help" class="help hidden">
       <div class="help-card">
         <div class="help-row"><span>📐 📐</span><b>→</b><span>🖼️</span></div>
-        <div class="help-row"><span>👆 drag</span><b>→</b><span>🖼️</span></div>
         <div class="help-row"><span>✋</span><b>→</b><span>🔮</span></div>
-        <div class="help-row"><span>✊</span><b>→</b><span>💥</span></div>
+        <div class="help-row"><span>✊ ➜ ✋</span><b>→</b><span>💥</span></div>
         <div class="help-row"><span>☝️</span><b>→</b><span>⚡</span></div>
-        <div class="help-row"><span>🤟</span><b>→</b><span>🕸️</span></div>
-        <div class="help-row"><span>✌️</span><b>→</b><span>🎨</span></div>
-        <div class="help-row"><span>🙌</span><b>→</b><span>🦸</span></div>
+        <div class="help-row"><span>✌️</span><b>→</b><span>🌈</span></div>
       </div>
     </div>
 
     <div id="flash-overlay" class="flash-overlay"></div>
 
     <div id="start-screen" class="start-screen">
-      <div class="start-bg-halftone"></div>
       <div class="start-card">
-        <h1 class="hero-title">SPIDER-VERSE</h1>
-        <div class="gesture-icons" aria-hidden="true">📐📐 ➜ 🖼️</div>
+        <h1 class="hero-title">SHARDVERSE</h1>
+        <div class="gesture-icons" aria-hidden="true">✋ · ✊ · ☝️ · 📐📐</div>
         <div class="start-actions">
-          <button id="btn-start-cam" class="cta-btn primary" title="Start">🕸️</button>
-          <button id="btn-start-demo" class="cta-btn secondary" title="Preview">🌀</button>
+          <button id="btn-start-cam" class="cta-btn primary" title="Start Camera">📷</button>
+          <button id="btn-start-demo" class="cta-btn secondary" title="Preview">✨</button>
         </div>
         <div id="loading-status" class="loading-status hidden">
           <div class="loader-bar"><div class="loader-fill" id="loader-fill"></div></div>
