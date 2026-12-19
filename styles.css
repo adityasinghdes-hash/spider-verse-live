@@ -1,9 +1,7 @@
 :root {
-  --bg: #05040a;
-  --glass: rgba(10, 9, 20, 0.56);
-  --border: rgba(255, 255, 255, 0.16);
-  --cyan: #00f0ff;
-  --magenta: #ff2ea6;
+  --glass-light: rgba(255, 255, 255, 0.72);
+  --glass-dark: rgba(14, 12, 28, 0.72);
+  --ink: #14131c;
 }
 
 * {
@@ -18,8 +16,8 @@ html, body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: var(--bg);
-  color: #fff;
+  background: #eceae4;
+  color: var(--ink);
   font-family: 'Space Grotesk', system-ui, -apple-system, sans-serif;
 }
 
@@ -28,15 +26,6 @@ html, body {
   width: 100vw;
   height: 100vh;
   overflow: hidden;
-  background: var(--bg);
-}
-
-#webcam {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-  pointer-events: none;
 }
 
 #stage {
@@ -45,18 +34,43 @@ html, body {
   width: 100%;
   height: 100%;
   display: block;
-  object-fit: cover;
   touch-action: none;
 }
 
+/* Optional small webcam corner preview */
+.webcam-pip {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 150px;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 14px;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+  z-index: 15;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+}
+
+.webcam-pip.mirrored {
+  transform: scaleX(-1);
+}
+
+.webcam-pip.pip-visible {
+  opacity: 0.94;
+}
+
+/* Bottom floating dock */
 .hud-bottom {
   position: absolute;
-  bottom: 18px;
+  bottom: 20px;
   left: 16px;
   right: 16px;
   display: flex;
   justify-content: center;
-  z-index: 10;
+  z-index: 12;
   pointer-events: none;
   transition: opacity 0.45s ease, transform 0.45s ease;
 }
@@ -75,12 +89,18 @@ html, body {
   justify-content: center;
   gap: 8px;
   padding: 8px 10px;
-  background: var(--glass);
+  background: var(--glass-light);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
-  border: 1px solid var(--border);
+  border: 1px solid rgba(20, 19, 28, 0.12);
   border-radius: 20px;
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.14);
+}
+
+.cosmic .dock {
+  background: var(--glass-dark);
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
 }
 
 .dock-btn {
@@ -91,17 +111,21 @@ html, body {
   height: 44px;
   padding: 0 12px;
   border-radius: 13px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.06);
-  color: #fff;
+  border: 1px solid rgba(20, 19, 28, 0.1);
+  background: rgba(255, 255, 255, 0.65);
+  color: var(--ink);
   cursor: pointer;
-  transition: transform 0.14s ease, background 0.18s ease, border-color 0.18s ease;
+  transition: transform 0.14s ease, background 0.18s ease;
+}
+
+.cosmic .dock-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #fff;
 }
 
 .dock-btn:hover {
   transform: translateY(-2px);
-  background: rgba(255, 255, 255, 0.16);
-  border-color: rgba(255, 255, 255, 0.35);
 }
 
 .dock-btn:active {
@@ -109,18 +133,25 @@ html, body {
 }
 
 .dock-btn.accent {
-  background: linear-gradient(135deg, #ff2e63, #ff7a00);
-  border-color: rgba(255, 255, 255, 0.35);
+  background: linear-gradient(135deg, #d91622, #ff5e00);
+  border-color: transparent;
+  color: #fff;
 }
 
 .dock-btn.snap {
-  background: linear-gradient(135deg, #7a3cff, #ff2ea6);
-  border-color: rgba(255, 255, 255, 0.35);
+  background: linear-gradient(135deg, #1b5fd1, #7a3cff);
+  border-color: transparent;
+  color: #fff;
 }
 
 .dock-btn.active {
-  background: rgba(0, 240, 255, 0.22);
-  border-color: rgba(0, 240, 255, 0.65);
+  background: #14131c;
+  color: #fff;
+}
+
+.cosmic .dock-btn.active {
+  background: rgba(0, 229, 255, 0.25);
+  border-color: rgba(0, 229, 255, 0.65);
 }
 
 .dock-ico {
@@ -136,48 +167,11 @@ html, body {
   width: 46px;
   height: 46px;
   border-radius: 50%;
-  background: var(--glass);
+  background: var(--glass-light);
   backdrop-filter: blur(12px);
-  border: 1px solid var(--border);
-  color: #fff;
+  border: 1px solid rgba(0, 0, 0, 0.12);
   font-size: 1.25rem;
   cursor: pointer;
-}
-
-.help {
-  position: absolute;
-  inset: 0;
-  z-index: 30;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(5, 4, 12, 0.65);
-  backdrop-filter: blur(10px);
-}
-
-.help-card {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 26px 34px;
-  background: rgba(12, 10, 24, 0.9);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: 22px;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
-}
-
-.help-row {
-  display: grid;
-  grid-template-columns: 1fr 28px 1fr;
-  align-items: center;
-  gap: 12px;
-  text-align: center;
-  font-size: 1.85rem;
-}
-
-.help-row b {
-  color: var(--cyan);
-  font-size: 1.2rem;
 }
 
 .flash-overlay {
@@ -195,74 +189,65 @@ html, body {
   transition: none;
 }
 
+/* Floating minimal bottom start bar so the live glossy 3D hero is completely visible! */
 .start-screen {
   position: absolute;
   inset: 0;
-  z-index: 40;
+  z-index: 30;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
-  padding: 20px;
-  background:
-    radial-gradient(circle at 22% 24%, rgba(0, 240, 255, 0.22), transparent 44%),
-    radial-gradient(circle at 78% 72%, rgba(255, 46, 166, 0.24), transparent 46%),
-    radial-gradient(circle at 50% 50%, rgba(122, 60, 255, 0.18), #05040a 72%);
+  padding: 28px 20px;
+  pointer-events: none;
 }
 
-.start-card {
-  max-width: 440px;
-  width: 100%;
-  padding: 40px 30px 34px;
-  background: rgba(10, 9, 20, 0.82);
-  backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 26px;
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6);
-  text-align: center;
+.start-pill {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 22px 28px;
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid rgba(20, 19, 28, 0.12);
+  border-radius: 24px;
+  box-shadow: 0 20px 54px rgba(0, 0, 0, 0.14);
 }
 
 .hero-title {
-  font-size: clamp(2.4rem, 8vw, 3.6rem);
+  font-size: clamp(1.35rem, 4vw, 1.85rem);
   font-weight: 700;
   letter-spacing: 0.14em;
-  background: linear-gradient(90deg, #00f0ff, #ffffff, #ff2ea6);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  margin-bottom: 14px;
-}
-
-.gesture-icons {
-  font-size: 1.55rem;
-  letter-spacing: 6px;
-  opacity: 0.85;
-  margin-bottom: 28px;
+  color: #14131c;
 }
 
 .start-actions {
   display: flex;
-  justify-content: center;
-  gap: 14px;
+  gap: 12px;
 }
 
 .cta-btn {
-  width: 96px;
-  height: 60px;
-  border-radius: 18px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  font-size: 1.8rem;
+  padding: 12px 22px;
+  border-radius: 14px;
+  border: none;
+  font-family: inherit;
+  font-size: 0.92rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
   cursor: pointer;
   transition: transform 0.14s ease, box-shadow 0.2s ease;
 }
 
 .cta-btn.primary {
-  background: linear-gradient(135deg, #00d4ff, #ff2ea6);
+  background: linear-gradient(135deg, #d91622, #ff3b30);
   color: #fff;
-  box-shadow: 0 8px 28px rgba(255, 46, 166, 0.35);
+  box-shadow: 0 8px 24px rgba(217, 22, 34, 0.3);
 }
 
 .cta-btn.secondary {
-  background: rgba(255, 255, 255, 0.08);
+  background: #14131c;
   color: #fff;
 }
 
@@ -271,28 +256,29 @@ html, body {
 }
 
 .loading-status {
-  margin-top: 20px;
+  width: 240px;
+  text-align: center;
 }
 
 .loader-bar {
   width: 100%;
   height: 6px;
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(20, 19, 28, 0.12);
   border-radius: 999px;
   overflow: hidden;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 
 .loader-fill {
   width: 10%;
   height: 100%;
-  background: linear-gradient(90deg, var(--cyan), var(--magenta));
+  background: linear-gradient(90deg, #d91622, #1b5fd1);
   transition: width 0.25s ease;
 }
 
 #loading-text {
-  font-size: 0.8rem;
-  color: #ff8a9a;
+  font-size: 0.78rem;
+  color: #d91622;
   min-height: 1em;
 }
 
@@ -309,5 +295,9 @@ html, body {
     min-width: 38px;
     height: 38px;
     padding: 0 8px;
+  }
+  .start-pill {
+    width: 100%;
+    max-width: 360px;
   }
 }

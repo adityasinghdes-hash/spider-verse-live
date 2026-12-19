@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <meta name="theme-color" content="#06050c" />
-  <title>SHARDVERSE</title>
+  <meta name="theme-color" content="#eceae4" />
+  <title>BRICKVERSE 3D</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
@@ -12,43 +12,32 @@
 </head>
 <body>
   <div id="app" class="app">
-    <video id="webcam" playsinline autoplay muted></video>
     <canvas id="stage"></canvas>
+    <video id="webcam" class="webcam-pip mirrored" playsinline autoplay muted></video>
 
-    <footer id="hud-bottom" class="hud-bottom">
+    <footer id="hud-bottom" class="hud-bottom hidden">
       <div class="dock">
-        <button class="dock-btn accent" id="btn-shatter" title="Shatter (Space)"><span class="dock-ico">💥</span></button>
-        <button class="dock-btn" id="btn-frame" title="Neon Window (W)"><span class="dock-ico">🖼️</span></button>
-        <button class="dock-btn" id="btn-look" title="Shift Prism (L)"><span class="dock-ico">🌈</span></button>
+        <button class="dock-btn accent" id="btn-shuffle" title="Shuffle Hero Suits (Space)"><span class="dock-ico">⚡</span></button>
+        <button class="dock-btn" id="btn-space" title="Toggle Studio / Cosmic Space (S)"><span class="dock-ico">🌌</span></button>
+        <button class="dock-btn" id="btn-bricks" title="Pop 3D Bricks (B)"><span class="dock-ico">🧱</span></button>
         <button class="dock-btn" id="btn-music" title="Music (M)"><span class="dock-ico">🎵</span></button>
-        <button class="dock-btn" id="btn-cam-switch" title="Camera (V)"><span class="dock-ico">📷</span></button>
-        <button class="dock-btn snap" id="btn-snap" title="Snapshot (C)"><span class="dock-ico">📸</span></button>
-        <button class="dock-btn" id="btn-kiosk" title="Fullscreen (K)"><span class="dock-ico">⛶</span></button>
-        <button class="dock-btn" id="btn-help" title="Gestures (?)"><span class="dock-ico">?</span></button>
+        <button class="dock-btn" id="btn-pip" title="Show/Hide Camera Corner (P)"><span class="dock-ico">👁️</span></button>
+        <button class="dock-btn" id="btn-cam-switch" title="Front / Back Camera (V)"><span class="dock-ico">📷</span></button>
+        <button class="dock-btn snap" id="btn-snap" title="Save 3D Render (C)"><span class="dock-ico">📸</span></button>
+        <button class="dock-btn" id="btn-kiosk" title="Fullscreen Kiosk (K)"><span class="dock-ico">⛶</span></button>
       </div>
     </footer>
 
-    <button id="btn-show-ui" class="show-ui-pill hidden" title="Controls (H)">✨</button>
-
-    <div id="help" class="help hidden">
-      <div class="help-card">
-        <div class="help-row"><span>📐 📐</span><b>→</b><span>🖼️</span></div>
-        <div class="help-row"><span>✋</span><b>→</b><span>🔮</span></div>
-        <div class="help-row"><span>✊ ➜ ✋</span><b>→</b><span>💥</span></div>
-        <div class="help-row"><span>☝️</span><b>→</b><span>⚡</span></div>
-        <div class="help-row"><span>✌️</span><b>→</b><span>🌈</span></div>
-      </div>
-    </div>
-
+    <button id="btn-show-ui" class="show-ui-pill hidden" title="Show Controls (H)">✨</button>
     <div id="flash-overlay" class="flash-overlay"></div>
 
+    <!-- Clean floating start pill over the live 3D glossy minifigure! -->
     <div id="start-screen" class="start-screen">
-      <div class="start-card">
-        <h1 class="hero-title">SHARDVERSE</h1>
-        <div class="gesture-icons" aria-hidden="true">✋ · ✊ · ☝️ · 📐📐</div>
+      <div class="start-pill">
+        <h1 class="hero-title">BRICKVERSE 3D</h1>
         <div class="start-actions">
-          <button id="btn-start-cam" class="cta-btn primary" title="Start Camera">📷</button>
-          <button id="btn-start-demo" class="cta-btn secondary" title="Preview">✨</button>
+          <button id="btn-start-cam" class="cta-btn primary" title="Start Live Motion Capture">📷 LIVE CAM</button>
+          <button id="btn-start-demo" class="cta-btn secondary" title="3D Preview">✨ 3D PREVIEW</button>
         </div>
         <div id="loading-status" class="loading-status hidden">
           <div class="loader-bar"><div class="loader-fill" id="loader-fill"></div></div>
@@ -57,6 +46,7 @@
       </div>
     </div>
   </div>
+
   <script type="module" src="js/main.js"></script>
 </body>
 </html>

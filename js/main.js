@@ -1,11 +1,10 @@
-// SHARDVERSE — Main App
-// One clean WebGL2 GPU pipeline: real camera + prismatic body edge + rainbow echo trails
-// + glass cracks + lens orbs + neon-circuit world windows + music reactivity.
+// BRICKVERSE 3D — Main App
+// Glossy 3D Minifigure Heroes driven by live multi-person webcam motion capture
 
-import { Perception } from './perception.js';
-import { ShardRenderer } from './shard.js';
-import { FrameManager } from './frames.js';
-import { Director } from './director.js';
+import * as THREE from 'https://esm.sh/three@0.170.0';
+import { BrickStage } from './scene3d.js';
+import { createMinifigure, HEROES } from './minifig.js';
+import { MocapEngine, applyMocapToMinifig } from './mocap.js';
 import { spiderAudio } from './audio.js';
 import { music } from './music.js';
 
@@ -16,80 +15,135 @@ const video = $('webcam');
 const canvas = $('stage');
 const isMobile = window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 820;
 
-const renderer = new ShardRenderer(canvas, isMobile);
-const perception = new Perception(isMobile);
-const frames = new FrameManager();
-const director = new Director(renderer, frames);
+const stage = new BrickStage(canvas, isMobile);
+const mocap = new MocapEngine(isMobile);
 
 const state = {
-  running: false,
-  demoMode: false,
+  mode: 'intro', // 'intro' | 'live' | 'preview'
   facingMode: 'user',
   activeStream: null,
   mirror: true,
+  showPip: false,
   uiHidden: false,
   lastVideoTime: -1,
-  lastHands: [],
   lastFrame: performance.now(),
+  heroOffset: 0,
+  pointerX: 0,
+  pointerY: 0,
 };
 
-// Demo synthetic camera source (so preview works even without a webcam)
-const demoCanvas = document.createElement('canvas');
-demoCanvas.width = 1280;
-demoCanvas.height = 720;
-const demoCtx = demoCanvas.getContext('2d');
+// Active 3D minifigure pool mapped by person ID (live) or slot (intro/preview)
+const liveFigs = new Map();
+const previewFigs = [];
 
-const demoMaskBuf = new Uint8Array(160 * 90);
-function drawDemoSource(now) {
-  const W = demoCanvas.width;
-  const H = demoCanvas.height;
-  const g = demoCtx.createLinearGradient(0, 0, W, H);
-  g.addColorStop(0, '#0f162b');
-  g.addColorStop(0.55, '#1b1b3a');
-  g.addColorStop(1, '#2a1638');
-  demoCtx.fillStyle = g;
-  demoCtx.fillRect(0, 0, W, H);
+function spawnPreviewTrio(count = 1) {
+  for (const f of previewFigs) stage.scene.remove(f.root);
+  previewFigs.length = 0;
 
-  // Subtle realistic studio light & moving silhouette
-  const cx = W * (0.5 + Math.sin(now * 0.0009) * 0.14);
-  const cy = H * 0.56;
-  const glow = demoCtx.createRadialGradient(cx, cy - 60, 20, cx, cy, 340);
-  glow.addColorStop(0, 'rgba(130, 170, 255, 0.25)');
-  glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  demoCtx.fillStyle = glow;
-  demoCtx.fillRect(0, 0, W, H);
-
-  demoCtx.fillStyle = '#252b44';
-  demoCtx.beginPath();
-  demoCtx.arc(cx, cy - 125, 58, 0, Math.PI * 2);
-  demoCtx.ellipse(cx, cy + 70, 118, 175, 0, Math.PI, Math.PI * 2);
-  demoCtx.fill();
-
-  // Fill synthetic body mask matching the silhouette
-  const mw = 160;
-  const mh = 90;
-  const mcx = (cx / W) * mw;
-  const mcy = (cy / H) * mh;
-  for (let y = 0; y < mh; y++) {
-    for (let x = 0; x < mw; x++) {
-      const dh = Math.hypot(x - mcx, y - (mcy - 15.6)) < 7.2;
-      const db = y > mcy - 12 && Math.hypot((x - mcx) / 14.8, (y - (mcy + 8.8)) / 21.8) < 1;
-      demoMaskBuf[y * mw + x] = dh || db ? 255 : 0;
-    }
-  }
-  return { data: demoMaskBuf, w: mw, h: mh };
+  const indices = count === 1 ? [0] : [0, 2, 3];
+  const spacing = 2.4;
+  indices.forEach((heroIdx, i) => {
+    const fig = createMinifigure(heroIdx + state.heroOffset);
+    fig.root.position.set((i - (indices.length - 1) * 0.5) * spacing, 0, 0);
+    stage.scene.add(fig.root);
+    previewFigs.push(fig);
+  });
+  stage.frameForCount(indices.length);
 }
 
-music.onBeat = () => {
-  if (!state.running) return;
-  const w = renderer.w || 1280;
-  const h = renderer.h || 720;
-  director.burst(w * (0.25 + Math.random() * 0.5), h * (0.25 + Math.random() * 0.5), 14, 60, 180);
+// Show 1 glossy hero immediately on the live 3D stage behind the start screen!
+spawnPreviewTrio(1);
+
+function clearPreviewFigs() {
+  for (const f of previewFigs) stage.scene.remove(f.root);
+  previewFigs.length = 0;
+}
+
+function shuffleAllHeroes() {
+  state.heroOffset = (state.heroOffset + 1) % HEROES.length;
+  spiderAudio.playGlitch();
+
+  if (state.mode === 'live') {
+    let idx = 0;
+    for (const fig of liveFigs.values()) {
+      fig.setHero(idx + state.heroOffset);
+      const origin = fig.root.position.clone().add(new THREE.Vector3(0, 1.5, 0));
+      stage.spawnBrickBurst(origin, fig.hero.accent, 10);
+      stage.spawnRing(origin, fig.hero.accent);
+      idx++;
+    }
+  } else {
+    previewFigs.forEach((fig, idx) => {
+      fig.setHero(idx * 2 + state.heroOffset);
+      const origin = fig.root.position.clone().add(new THREE.Vector3(0, 1.5, 0));
+      stage.spawnBrickBurst(origin, fig.hero.accent, 10);
+      stage.spawnRing(origin, fig.hero.accent);
+    });
+  }
+}
+
+// Mocap gesture events
+mocap.onHandsUpSwap = () => shuffleAllHeroes();
+
+mocap.onFastWave = (person, side) => {
+  const fig = liveFigs.get(person.id);
+  if (!fig) return;
+  spiderAudio.playThwip();
+  const pos = fig.getHandWorldPos(side);
+  stage.spawnBrickBurst(pos, fig.hero.accent, 8);
+  stage.spawnRing(pos, fig.hero.accent);
 };
 
-// Main 60 FPS GPU loop
+music.onBeat = () => {
+  if (state.mode === 'intro') return;
+  const target = state.mode === 'live' ? Array.from(liveFigs.values())[0] : previewFigs[0];
+  if (target) {
+    const pos = target.root.position.clone().add(new THREE.Vector3(0, 0.15, 0));
+    stage.spawnRing(pos, target.hero.accent);
+  }
+};
+
+// Animate preview / intro glossy minifigures (breathing, blinking, waving, cursor gaze)
+function animatePreviewFigures(dt, now, bass) {
+  const t = now * 0.001;
+  previewFigs.forEach((fig, i) => {
+    const phase = i * 1.4;
+    const isIntro = state.mode === 'intro';
+
+    // Gentle heroic bounce on beat
+    fig.root.position.y = Math.max(0, Math.sin(t * 2.4 + phase) * 0.06 + bass * 0.12);
+    fig.body.rotation.y = Math.sin(t * 0.9 + phase) * 0.22 + state.pointerX * 0.28;
+    fig.body.rotation.z = Math.sin(t * 1.6 + phase) * 0.05;
+
+    // Head looks toward mouse/finger + periodic natural blink
+    fig.headPivot.rotation.y = state.pointerX * 0.55 + Math.sin(t * 0.7 + phase) * 0.15;
+    fig.headPivot.rotation.x = -state.pointerY * 0.28 + Math.sin(t * 1.3 + phase) * 0.06;
+    const blinkCycle = (t + phase) % 3.6;
+    const blink = blinkCycle > 3.46 ? Math.sin(((blinkCycle - 3.46) / 0.14) * Math.PI) : 0;
+    fig.setExpression(blink, isIntro ? 0.15 : 0.25);
+
+    // Playful wave & heroic poses
+    if (isIntro) {
+      fig.rightArm.shoulder.rotation.z = 0.25 + Math.sin(t * 1.8) * 0.12;
+      fig.rightArm.elbow.rotation.x = -0.55;
+      fig.leftArm.shoulder.rotation.z = -0.22 - Math.sin(t * 1.8) * 0.1;
+      fig.leftArm.elbow.rotation.x = -0.35;
+    } else {
+      const wave = i === 0 ? 2.15 + Math.sin(t * 5.2) * 0.35 : 0.55 + Math.sin(t * 2.8 + phase) * 0.55;
+      fig.rightArm.shoulder.rotation.z = wave;
+      fig.rightArm.elbow.rotation.x = i === 0 ? -0.75 + Math.sin(t * 5.2) * 0.25 : -0.55;
+      fig.leftArm.shoulder.rotation.z = -0.45 - Math.cos(t * 2.5 + phase) * 0.45;
+      fig.leftArm.elbow.rotation.x = -0.45;
+    }
+
+    fig.leftLeg.rotation.x = Math.sin(t * 2.4 + phase) * 0.12;
+    fig.rightLeg.rotation.x = -Math.sin(t * 2.4 + phase) * 0.12;
+  });
+  void dt;
+}
+
+// Main 60 FPS 3D loop
 function loop(now) {
-  if (!state.running) return;
   requestAnimationFrame(loop);
   const dt = Math.min(0.05, (now - state.lastFrame) / 1000);
   state.lastFrame = now;
@@ -97,86 +151,56 @@ function loop(now) {
   music.update(now);
   const bass = music.level.bass;
 
-  if (state.demoMode) {
-    const mask = drawDemoSource(now);
-    renderer.uploadVideo(demoCanvas);
-    renderer.uploadMask(mask);
-    if (!frames.hasManual(now)) {
-      const w = renderer.w;
-      const h = renderer.h;
-      const cx = w * (0.5 + Math.sin(now * 0.0007) * 0.16);
-      const cy = h * 0.45;
-      frames.setManual(cx - w * 0.18, cy - h * 0.22, w * 0.36, h * 0.44, now, now + 900);
+  if (state.mode === 'live' && video && video.readyState >= 2) {
+    if (video.currentTime !== state.lastVideoTime) {
+      state.lastVideoTime = video.currentTime;
+      const people = mocap.process(video, now, state.mirror);
+      const activeIds = new Set(people.map((p) => p.id));
+
+      // Remove figures for people who left
+      for (const [id, fig] of liveFigs) {
+        if (!activeIds.has(id)) {
+          stage.scene.remove(fig.root);
+          liveFigs.delete(id);
+        }
+      }
+
+      // Add figures for newly arrived people
+      for (const p of people) {
+        if (!liveFigs.has(p.id)) {
+          const heroIdx = (p.id - 1 + state.heroOffset) % HEROES.length;
+          const fig = createMinifigure(heroIdx);
+          fig.root.position.set(0, 0, 0);
+          stage.scene.add(fig.root);
+          liveFigs.set(p.id, fig);
+          spiderAudio.playPortal();
+          stage.spawnBrickBurst(new THREE.Vector3(0, 1.5, 0), fig.hero.accent, 12);
+          stage.spawnRing(new THREE.Vector3(0, 0.2, 0), fig.hero.accent);
+        }
+      }
+
+      stage.frameForCount(Math.max(1, people.length));
+
+      // Sort left-to-right so figures never collide on stage
+      const sorted = [...people].sort((a, b) => a.nx - b.nx);
+      const spacing = 1.9;
+      sorted.forEach((p, idx) => {
+        const fig = liveFigs.get(p.id);
+        if (!fig) return;
+        const baseSlot = sorted.length === 1
+          ? (p.nx - 0.5) * 3.4
+          : (idx - (sorted.length - 1) * 0.5) * spacing + (p.nx - 0.5) * 0.6;
+        applyMocapToMinifig(fig, p, baseSlot, state.mirror, dt, now);
+      });
     }
-    frames.update(now, dt);
-    const S = director.update(dt, now, [], renderer.w, renderer.h, bass, false);
-    renderer.render(S);
-    return;
+  } else {
+    animatePreviewFigures(dt, now, bass);
   }
 
-  if (!video || video.readyState < 2) return;
-  const w = renderer.w;
-  const h = renderer.h;
-
-  if (video.currentTime !== state.lastVideoTime) {
-    state.lastVideoTime = video.currentTime;
-    renderer.uploadVideo(video);
-    if (perception.ready) {
-      const res = perception.process(video, now, w, h, state.mirror);
-      state.lastHands = res.hands;
-      if (res.mask) renderer.uploadMask(res.mask);
-      frames.fromHands(res.hands, now);
-    }
-  }
-
-  frames.update(now, dt);
-  const S = director.update(dt, now, state.lastHands, w, h, bass, state.mirror);
-  renderer.render(S);
+  stage.update(dt, now, bass);
 }
 
-// Touch / mouse interaction: drag = Neon-Circuit Window, tap = Shatter Glass Crack!
-const drag = { down: false, x0: 0, y0: 0, moved: false };
-const toCanvas = (e) => {
-  const r = canvas.getBoundingClientRect();
-  return {
-    x: ((e.clientX - r.left) / r.width) * (renderer.w || canvas.width),
-    y: ((e.clientY - r.top) / r.height) * (renderer.h || canvas.height),
-  };
-};
-
-canvas.addEventListener('pointerdown', (e) => {
-  if (!state.running) return;
-  const p = toCanvas(e);
-  drag.down = true;
-  drag.moved = false;
-  drag.x0 = p.x;
-  drag.y0 = p.y;
-  canvas.setPointerCapture?.(e.pointerId);
-});
-
-canvas.addEventListener('pointermove', (e) => {
-  if (!drag.down) return;
-  const p = toCanvas(e);
-  if (Math.hypot(p.x - drag.x0, p.y - drag.y0) > 16) drag.moved = true;
-  if (!drag.moved) return;
-  const x = Math.min(p.x, drag.x0);
-  const y = Math.min(p.y, drag.y0);
-  frames.setManual(x, y, Math.abs(p.x - drag.x0), Math.abs(p.y - drag.y0), performance.now(), Infinity);
-});
-
-const endDrag = (e) => {
-  if (!drag.down) return;
-  drag.down = false;
-  const now = performance.now();
-  if (!drag.moved) {
-    const p = toCanvas(e);
-    director.shatter(p.x / (renderer.w || 1), p.y / (renderer.h || 1), renderer.w, renderer.h, 0.9);
-  } else {
-    for (const f of frames.frames) if (f.source === 'manual') f.until = now + 8000;
-  }
-};
-window.addEventListener('pointerup', endDrag);
-window.addEventListener('pointercancel', endDrag);
+requestAnimationFrame(loop);
 
 // Camera & startup
 async function openCameraStream(facingMode) {
@@ -187,7 +211,7 @@ async function openCameraStream(facingMode) {
   let stream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({
-      video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: { ideal: facingMode } },
+      video: { width: { ideal: 960 }, height: { ideal: 540 }, facingMode: { ideal: facingMode } },
       audio: false,
     });
   } catch {
@@ -197,15 +221,11 @@ async function openCameraStream(facingMode) {
   state.facingMode = facingMode;
   state.mirror = facingMode === 'user';
   video.srcObject = stream;
+  video.classList.toggle('mirrored', state.mirror);
   await new Promise((res) => {
     video.onloadedmetadata = () => res();
   });
   await video.play();
-  const vw = video.videoWidth || 1280;
-  const vh = video.videoHeight || 720;
-  const cap = isMobile ? 960 : 1280;
-  const k = Math.min(1, cap / Math.max(vw, vh));
-  renderer.resize(Math.round(vw * k), Math.round(vh * k));
   state.lastVideoTime = -1;
 }
 
@@ -214,11 +234,6 @@ function startSong() {
 }
 
 async function startLive() {
-  if (!renderer.ok) {
-    $('loading-status')?.classList.remove('hidden');
-    $('loading-text').textContent = 'WebGL2 is required for Shatter-Verse.';
-    return;
-  }
   spiderAudio.init();
   startSong();
   $('btn-start-cam').disabled = true;
@@ -231,12 +246,11 @@ async function startLive() {
   try {
     setPct(10);
     await openCameraStream(state.facingMode);
-    await perception.init(setPct);
-    state.demoMode = false;
-    state.running = true;
+    await mocap.init(setPct);
+    clearPreviewFigs();
+    state.mode = 'live';
     $('start-screen')?.classList.add('hidden');
-    state.lastFrame = performance.now();
-    requestAnimationFrame(loop);
+    $('hud-bottom')?.classList.remove('hidden');
     wakeUI();
   } catch (err) {
     console.error(err);
@@ -246,31 +260,46 @@ async function startLive() {
   }
 }
 
-function startDemo() {
-  if (!renderer.ok) return;
+function startPreview() {
   spiderAudio.init();
   startSong();
-  renderer.resize(1280, 720);
-  state.demoMode = true;
-  state.running = true;
+  state.mode = 'preview';
+  spawnPreviewTrio(3);
   $('start-screen')?.classList.add('hidden');
-  director.spawnCrack(0.52, 0.48, 0.85);
-  state.lastFrame = performance.now();
-  requestAnimationFrame(loop);
+  $('hud-bottom')?.classList.remove('hidden');
+  stage.spawnBrickBurst(new THREE.Vector3(0, 1.8, 0), '#d91622', 14);
   wakeUI();
 }
 
-// Auto-hiding UI
+// Pointer gaze + tap to pop 3D glossy bricks!
+window.addEventListener('pointermove', (e) => {
+  state.pointerX = (e.clientX / window.innerWidth) * 2 - 1;
+  state.pointerY = (e.clientY / window.innerHeight) * 2 - 1;
+  wakeUI();
+});
+
+canvas.addEventListener('pointerdown', (e) => {
+  wakeUI();
+  if (state.mode === 'intro') return;
+  const nx = (e.clientX / window.innerWidth) * 2 - 1;
+  const ny = -(e.clientY / window.innerHeight) * 2 + 1;
+  const pos = new THREE.Vector3(nx * 2.4, 1.4 + ny * 1.0, 0.4);
+  const activeHero = HEROES[state.heroOffset % HEROES.length];
+  spiderAudio.playThwip();
+  stage.spawnBrickBurst(pos, activeHero.accent, 10);
+  stage.spawnRing(pos, activeHero.accent);
+});
+
+// Auto-hide dock
 let idleTimer = null;
 function wakeUI() {
+  if (state.mode === 'intro') return;
   $('app')?.classList.remove('idle');
   clearTimeout(idleTimer);
   idleTimer = setTimeout(() => {
-    if (state.running) $('app')?.classList.add('idle');
-  }, 3500);
+    if (state.mode !== 'intro') $('app')?.classList.add('idle');
+  }, 4000);
 }
-window.addEventListener('pointermove', wakeUI);
-window.addEventListener('pointerdown', wakeUI);
 
 function toggleUI(force) {
   state.uiHidden = force !== undefined ? force : !state.uiHidden;
@@ -283,39 +312,42 @@ function snap() {
   fl?.classList.add('flash');
   setTimeout(() => fl?.classList.remove('flash'), 60);
   const a = document.createElement('a');
-  a.download = `shardverse-${Date.now()}.png`;
+  a.download = `brickverse-3d-${Date.now()}.png`;
   a.href = canvas.toDataURL('image/png');
   a.click();
 }
 
-// Controls
+// Buttons
 on('btn-start-cam', 'click', startLive);
-on('btn-start-demo', 'click', startDemo);
+on('btn-start-demo', 'click', startPreview);
+on('btn-shuffle', 'click', shuffleAllHeroes);
 
-on('btn-shatter', 'click', () => {
-  director.shatter(0.5, 0.48, renderer.w, renderer.h, 1.0);
+on('btn-space', 'click', () => {
+  const cosmic = stage.toggleSpace();
+  $('btn-space')?.classList.toggle('active', cosmic);
+  document.body.classList.toggle('cosmic', cosmic);
 });
 
-on('btn-frame', 'click', () => {
-  const now = performance.now();
-  if (frames.hasManual(now)) {
-    frames.closeManual();
-  } else {
-    const w = renderer.w;
-    const h = renderer.h;
-    frames.setManual(w * 0.26, h * 0.18, w * 0.48, h * 0.62, now, Infinity);
-  }
+on('btn-bricks', 'click', () => {
+  spiderAudio.playBoom?.(0.7);
+  stage.spawnBrickBurst(new THREE.Vector3(0, 2.2, 0.2), HEROES[state.heroOffset % HEROES.length].accent, 16);
+  stage.spawnRing(new THREE.Vector3(0, 0.3, 0), HEROES[state.heroOffset % HEROES.length].accent);
 });
-
-on('btn-look', 'click', () => director.shiftPalette());
 
 on('btn-music', 'click', () => {
   const playing = music.toggle();
   $('btn-music')?.classList.toggle('active', playing);
 });
 
+on('btn-pip', 'click', () => {
+  if (state.mode !== 'live') return;
+  state.showPip = !state.showPip;
+  video.classList.toggle('pip-visible', state.showPip);
+  $('btn-pip')?.classList.toggle('active', state.showPip);
+});
+
 on('btn-cam-switch', 'click', async () => {
-  if (state.demoMode || !state.running) return;
+  if (state.mode !== 'live') return;
   try {
     await openCameraStream(state.facingMode === 'user' ? 'environment' : 'user');
   } catch (e) {
@@ -344,21 +376,18 @@ on('btn-show-ui', 'click', () => {
   toggleUI(false);
 });
 
-on('btn-help', 'click', () => $('help')?.classList.toggle('hidden'));
-on('help', 'click', () => $('help')?.classList.add('hidden'));
-
 window.addEventListener('keydown', (e) => {
-  if (!state.running) return;
+  if (state.mode === 'intro') return;
   const k = e.key.toLowerCase();
   if (k === ' ') {
     e.preventDefault();
-    director.shatter(0.5, 0.48, renderer.w, renderer.h, 1.0);
-  } else if (k === 'w') $('btn-frame')?.click();
-  else if (k === 'l') director.shiftPalette();
+    shuffleAllHeroes();
+  } else if (k === 's') $('btn-space')?.click();
+  else if (k === 'b') $('btn-bricks')?.click();
   else if (k === 'm') $('btn-music')?.click();
+  else if (k === 'p') $('btn-pip')?.click();
   else if (k === 'v') $('btn-cam-switch')?.click();
   else if (k === 'c') snap();
   else if (k === 'h') toggleUI();
   else if (k === 'k') $('btn-kiosk')?.click();
-  else if (k === '?' || k === '/') $('btn-help')?.click();
 });
